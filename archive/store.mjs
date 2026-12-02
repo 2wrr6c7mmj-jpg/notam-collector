@@ -141,6 +141,11 @@ const elementKey = (poolPath, text, position) => {
 
 const isPatch = line => line.startsWith('~');
 const patchOf = line => JSON.parse(line.slice(1));
+/** [file index, line] of the base of the patch at files[fi]; "f": "" names the patch's own file. */
+const baseOf = (files, fi, line) => {
+  const {f, l} = patchOf(line);
+  return [f === '' ? fi : files.findIndex(x => x.name === f), l];
+};
 
 /** Element texts by (file, line), patches applied; cached by file name. */
 function texts() {
@@ -153,19 +158,8 @@ function texts() {
     let t = file.lines[li];
     if (t === undefined) throw new Error(`missing entry ${file.name}:${li}`);
     if (isPatch(t)) {
-      const {f, l, p} = patchOf(t);
-      t = JSON.stringify(
-        applyPatch(
-          JSON.parse(
-            at(
-              files,
-              files.findIndex(x => x.name === f),
-              l,
-            ),
-          ),
-          p,
-        ),
-      );
+      const [bi, bl] = baseOf(files, fi, t);
+      t = JSON.stringify(applyPatch(JSON.parse(at(files, bi, bl)), patchOf(t).p));
     }
     memo.set(li, t);
     return t;
@@ -176,55 +170,71 @@ function texts() {
 /** Which lines of which files the refs use, counting the bases of used patches. */
 function usage(files, refs) {
   const used = files.map(() => new Set());
-  const index = new Map(files.map((f, i) => [f.name, i]));
   const mark = (fi, li) => {
     if (used[fi].has(li)) return;
     used[fi].add(li);
     const line = files[fi].lines[li];
-    if (isPatch(line)) mark(index.get(patchOf(line).f), patchOf(line).l);
+    if (isPatch(line)) mark(...baseOf(files, fi, line));
   };
   for (let i = 0; i < refs.length; i += 2) mark(refs[i], refs[i + 1]);
   return used;
 }
 
 /**
- * Move lines into one new file `target` (appended to files) and repoint refs.
- * With `chosen` (a set of file indices): every ref into those files moves;
- * a patch whose chain of bases passes through a chosen file is written out in
- * full, also when the patch itself is in a file that stays, so no used patch
- * depends on a merged file.
+ * Move lines into one new file (appended to files) and repoint refs.
+ * With `chosen` (a set of file indices): every used line in those files
+ * moves. A patch chain that passes through a chosen file moves with it, down
+ * to its last link in a chosen file; moved patches name moved bases as ""
+ * (the same file), so no used patch depends on a merged file.
  * With `want` (a set of ref positions, chosen = null): those refs move and
  * every patch among them is written out in full (a new base file).
  */
 function mergeFiles(files, refs, chosen, create, textAt, want = null) {
-  const index = new Map(files.map((f, i) => [f.name, i]));
-  // Does the patch chain behind this line pass through a chosen file?
-  const touches = (fi, li) => {
-    for (let line = files[fi].lines[li]; isPatch(line); ) {
-      const {f, l} = patchOf(line);
-      const bi = index.get(f);
-      if (chosen.has(bi)) return true;
-      line = files[bi].lines[l];
-    }
-    return false;
-  };
-  const at = files.length;
   const lines = [],
     placed = new Map(),
     next = refs.slice();
+  const put = (key, line) => {
+    lines.push(line);
+    placed.set(key, lines.length - 1);
+    return lines.length - 1;
+  };
   for (let i = 0; i < refs.length; i += 2) {
     const fi = refs[i],
       li = refs[i + 1];
-    const line = files[fi].lines[li];
-    const resolveIt = isPatch(line) && (want !== null || touches(fi, li));
-    if (want ? !want.has(i) : !chosen.has(fi) && !resolveIt) continue;
     const key = `${fi}\n${li}`;
-    if (!placed.has(key)) {
-      lines.push(resolveIt ? textAt(files, fi, li) : line);
-      placed.set(key, lines.length - 1);
+    if (want) {
+      if (!want.has(i)) continue;
+      next[i + 1] = placed.has(key) ? placed.get(key) : put(key, textAt(files, fi, li));
+    } else {
+      // The chain from this line down to its full version.
+      const chain = [[fi, li]];
+      for (let line = files[fi].lines[li]; isPatch(line); ) {
+        const base = baseOf(files, chain.at(-1)[0], line);
+        chain.push(base);
+        line = files[base[0]].lines[base[1]];
+      }
+      let deepest = -1;
+      chain.forEach(([f], k) => chosen.has(f) && (deepest = k));
+      if (deepest < 0) continue;
+      // Place the deepest link first, so each moved patch can name its moved base.
+      for (let k = deepest; k >= 0; k--) {
+        const [f, l] = chain[k];
+        const own = `${f}\n${l}`;
+        if (placed.has(own)) continue;
+        let line = files[f].lines[l];
+        if (isPatch(line)) {
+          const {p} = patchOf(line);
+          const [bf, bl] = chain[k + 1];
+          line =
+            k + 1 <= deepest
+              ? '~' + JSON.stringify({f: '', l: placed.get(`${bf}\n${bl}`), p})
+              : '~' + JSON.stringify({f: files[bf].name, l: bl, p});
+        }
+        put(own, line);
+      }
+      next[i + 1] = placed.get(key);
     }
-    next[i] = at;
-    next[i + 1] = placed.get(key);
+    next[i] = files.length;
   }
   return {files: [...files, create(lines)], refs: next};
 }
@@ -288,8 +298,8 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
   const depth = (fi, li) => {
     let n = 0;
     for (let line = files[fi].lines[li]; isPatch(line); n++) {
-      const {f, l} = patchOf(line);
-      line = files[files.findIndex(x => x.name === f)].lines[l];
+      [fi, li] = baseOf(files, fi, line);
+      line = files[fi].lines[li];
     }
     return n;
   };

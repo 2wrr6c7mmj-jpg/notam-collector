@@ -136,6 +136,10 @@ test('every recorded point rebuilds byte for byte, also after many later points'
       .split('\n'),
   );
   assert.ok(lines.some(l => l.startsWith('~')));
+  assert.ok(
+    lines.some(l => l.startsWith('~{"f":""')),
+    'merged chains name bases in their own file',
+  );
   // Patches chain on the previous version, and the chain is cut at maxChain.
   const byName = new Map(
     [...entryNames].map(f => [
@@ -145,9 +149,13 @@ test('every recorded point rebuilds byte for byte, also after many later points'
         .split('\n'),
     ]),
   );
-  const depthOf = line =>
-    line.startsWith('~') ? 1 + depthOf(byName.get(JSON.parse(line.slice(1)).f)[JSON.parse(line.slice(1)).l]) : 0;
-  const depths = lines.filter(l => l.startsWith('~')).map(depthOf);
+  const depthOf = (file, line) => {
+    if (!line.startsWith('~')) return 0;
+    const {f, l} = JSON.parse(line.slice(1));
+    const base = f === '' ? file : f;
+    return 1 + depthOf(base, byName.get(base)[l]);
+  };
+  const depths = [...byName].flatMap(([file, ls]) => ls.filter(l => l.startsWith('~')).map(l => depthOf(file, l)));
   assert.ok(Math.max(...depths) === 3, `chains up to maxChain, got ${Math.max(...depths)}`);
 });
 

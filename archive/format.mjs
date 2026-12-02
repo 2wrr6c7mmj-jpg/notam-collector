@@ -5,8 +5,9 @@
 // entry file it needs and, for the frame and each pooled array, where each
 // element's text is. An entry file is gzip of lines; a line is either
 //   the exact JSON text of one element, or
-//   "~" + {"f": <older entry file name>, "l": <line>, "p": <patch>}
-// meaning: parse that line's text, apply the patch, JSON.stringify.
+//   "~" + {"f": <entry file name, or "" for this file>, "l": <line>, "p": <patch>}
+// meaning: take that line's text (itself possibly a patch), parse it, apply
+// the patch, JSON.stringify.
 // Elements are joined back into the frame, and the result must hash to the
 // point's sha256.
 
@@ -191,7 +192,7 @@ export function resolver(files) {
     if (text.startsWith('~')) {
       if (depth > 64) throw new Error('patch chain too deep');
       const {f, l, p} = JSON.parse(text.slice(1));
-      const bi = byName.get(f);
+      const bi = f === '' ? fi : byName.get(f);
       if (bi === undefined) throw new Error(`patch base file ${f} is not listed`);
       text = JSON.stringify(applyPatch(JSON.parse(resolve(bi, l, depth + 1)), p));
     }
