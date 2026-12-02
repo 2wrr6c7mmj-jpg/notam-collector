@@ -2,10 +2,13 @@ name: Re-read the Russian AIP for NOTAM Watch
 run-name: aip-ru-${{ github.event_name }}
 # Once per AIRAC cycle (every 28 days), re-read the parts of the Russian AIP
 # that NOTAM Watch draws named areas, route segments and radio aids from
-# (aip-ru/update.py): seven ENR documents from www.caica.ru, about 42 MB.
-# Runs daily; until a new AIRAC effective date has passed it fetches nothing.
-# The checked extract is kept on the aip-ru branch, which only this job
-# writes. A failed read or a failed check leaves the saved extract in place.
+# (aip-ru/update.py): seven ENR documents from www.caica.ru. Runs daily; until
+# a new AIRAC effective date has passed it fetches nothing. Then it asks for
+# each document with its saved ETag/Last-Modified and downloads in full only
+# the groups with a changed document. The checked extract is kept on the
+# aip-ru branch, which only this job writes. A failed read or a failed check
+# leaves the saved extract in place, turns the run red, and after three
+# failures in one cycle waits for the next cycle.
 # Set the repository variable AIP_RU to "off" to stop this job.
 on:
   schedule:
@@ -13,7 +16,11 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Read again even if this AIRAC cycle has been read
+        description: Read again even if this AIRAC cycle has been read or has failed three times
+        type: boolean
+        default: false
+      accept_drop:
+        description: Accept a table that shrank by more than 10% (only after checking that the AIP was reorganised)
         type: boolean
         default: false
 permissions:
@@ -56,11 +63,17 @@ jobs:
         run: sudo apt-get install -y -qq poppler-utils >/dev/null
       - name: Read and check the documents
         if: steps.due.outputs.due == 'true'
+        shell: bash
         env:
           FORCE: ${{ inputs.force && '--force' || '' }}
-        run: python3 aip-ru/update.py --dir "$AIP_DIR" $FORCE | tee -a "$GITHUB_STEP_SUMMARY"
+          ACCEPT_DROP: ${{ inputs.accept_drop && '--accept-drop' || '' }}
+        run: |
+          # A failed read must fail the step (and the run), not just the tee.
+          set -o pipefail
+          python3 aip-ru/update.py --dir "$AIP_DIR" $FORCE $ACCEPT_DROP | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Commit a changed extract or cycle
-        if: steps.due.outputs.due == 'true'
+        # Also after a failed read: its count in state.json limits the retries.
+        if: always() && steps.due.outputs.due == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -72,7 +85,8 @@ jobs:
           (Federal Air Transport Agency, www.caica.ru) that NOTAM Watch draws named
           areas, ATS route segments and radio aids from: ENR 3.1.1-3.3, 4.1, 5.1 and
           5.5, east of 95E or west of 160W. Coordinates are as published (PZ-90.11).
-          state.json is the AIRAC cycle last read.
+          state.json is the AIRAC cycle last read, the documents' HTTP validators
+          and the failures of the current cycle.
           EOF
           git config user.name "notam-collector"
           git config user.email "notam-collector@users.noreply.github.com"

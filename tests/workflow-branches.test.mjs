@@ -152,3 +152,14 @@ test('the Russian AIP job: first run without the aip-ru branch, then on it; neve
   assert.match(runStep(commit, {base, cwd: ROOT, extraEnv: {AIP_DIR: second.env.AIP_DIR}}).stdout, /Nothing changed/);
   assert.notEqual(runStep(checkout, {base: path.join(base, 'nowhere'), cwd: ROOT}).status, 0);
 });
+
+test('the Russian AIP job: a failed read fails its step despite the tee, and the commit step still runs', () => {
+  const read = stepScript('aip-ru.yml', 'Read and check the documents');
+  assert.match(read, /^# A failed read must fail the step/m);
+  const env = {AIP_DIR: tmp(), FORCE: '', ACCEPT_DROP: ''};
+  const as = cmd => runStep(read.replace('python3 aip-ru/update.py', cmd), {base: tmp(), cwd: ROOT, extraEnv: env});
+  assert.notEqual(as('false').status, 0, 'update.py exiting 1 fails the step');
+  assert.equal(as('true').status, 0);
+  const yml = readFileSync(path.join(ROOT, '.github/workflows/aip-ru.yml'), 'utf8');
+  assert.match(yml, /- name: Commit a changed extract or cycle\n(?:\s+#.*\n)*\s+if: always\(\) && steps\.due\.outputs\.due == 'true'/);
+});
