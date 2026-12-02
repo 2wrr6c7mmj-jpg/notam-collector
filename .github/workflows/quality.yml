@@ -1,0 +1,62 @@
+name: Score NOTAM Watch quality
+run-name: quality-${{ github.event_name }}
+# 1 日 1 回、公開中の snapshot を採点して quality 枝に書く（quality/run.mjs、README「公開データの採点」）。
+# 正解の要らない確かめ（区域 I1〜I5・訳 A2〜A4）。画面にも公開にも触れず、失敗しても定時の公開は止まらない。
+# 取得・確かめに失敗した回は quality 枝を書かない。収集（notam-collect）とは別の concurrency。
+# 起動は今は schedule と手動だけ。収集の時計からの 1 日 1 回の起動は後で足す（schedule はその予備になる）。
+on:
+  schedule:
+    - cron: '29 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: notam-quality
+  cancel-in-progress: false
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the quality code
+        run: node --test tests/quality-*.test.mjs
+      - name: Check out the quality branch
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          dir="$RUNNER_TEMP/quality"
+          # Exactly refs/heads/quality. A listing failure stops the job.
+          found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" quality || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
+            git clone -q --depth 1 --branch quality --single-branch "$url" "$dir"
+          else
+            echo "No quality branch yet; this run starts it."
+            git init -q -b quality "$dir"
+          fi
+          echo "QUALITY_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Score the live snapshot
+        id: score
+        run: node quality/run.mjs --dir "$QUALITY_DIR" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+      - name: Commit and push the scores
+        if: steps.score.outputs.scored == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCORE_DATE: ${{ steps.score.outputs.date }}
+          SCORE_STATE: ${{ steps.score.outputs.state }}
+        run: |
+          set -e
+          cd "$QUALITY_DIR"
+          git add -A
+          if git diff --cached --quiet; then echo "No change."; exit 0; fi
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git commit -q -m "Quality ${SCORE_DATE} (${SCORE_STATE})"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:quality
+          echo "Pushed $(git rev-parse --short HEAD) to quality."

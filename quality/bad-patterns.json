@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "note": "既知の誤訳の型（A2）。要点（title・summary・conditions）に当たれば外れ。誤訳を見つけるたびに足す。pattern は JavaScript の正規表現（u フラグ）",
+  "patterns": [
+    {"id": "act-as-effective", "pattern": "有効が行われる", "example": "ACT WILL TAKE PLACE → 有効が行われる（RPHI、2026-12-02）", "added": "2026-12-03"},
+    {"id": "swamp", "pattern": "沼", "example": "HUNTING IN SWAMP AREA → 沼（2026-12-02）", "added": "2026-12-03"}
+  ]
+}

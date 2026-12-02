@@ -1,0 +1,15 @@
+# 要点に英語のまま残ると外れにする普通の英単語（A3）。1 行 1 語、大文字。# から後は注記。
+# ICAO の地点略号・地名・識別子（RWY 番号、周波数、航空路の名前など）は入れない。
+# 最初の表は 2026-12-03 の公開の snapshot（航空 3,100 件）で多かった語。2部の検品で足す。
+PART
+CORRIDOR
+AREA
+TRAINING
+FROM
+EFFECTIVE
+YEAR
+DIAMETER
+COLOR
+VARIOUS
+SHAPE
+CENTERED

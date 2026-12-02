@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "note": "区域の不変条件（I1〜I5）の外れの候補を検品したもの。verdict が correct（描き方は正しい）なら次から数えない。wrong は誤りとして数え続け、正解の組に足す。本文（text）の sha256 が変われば検品をやり直す（stale として数える）",
+  "items": [
+    {
+      "id": "A8323/26",
+      "check": "I1",
+      "sha256": "30f5574f6760b2667d5e3ffaa3873d3b4c353ec7a3af222fed7bb7b2d0fe6e3f",
+      "verdict": "correct",
+      "reason": "AIP の記載（KHABAROVSK/NOVY CTA）の削除。本文の座標は有効な区域ではないので、描かずに Q 行の中心点だけを示すのが正しい",
+      "reviewedAt": "2026-12-03",
+      "by": "2部"
+    },
+    {
+      "id": "M2356/26",
+      "check": "I2",
+      "sha256": "3ff69a5dd5780c95b79de612d95a7047a408972e0b53b98e51129452516504f3",
+      "verdict": "correct",
+      "reason": "気象観測気球の放球点 8 点。本文の座標どおりに描いており、Q 行の円（半径 5 NM）が小さいだけ",
+      "reviewedAt": "2026-12-03",
+      "by": "2部"
+    },
+    {
+      "id": "G0055/26",
+      "check": "I2",
+      "sha256": "3a6b5102a94d27be6845489720004a1ea03db7d773a616d2bc0f57e3111d8448",
+      "verdict": "correct",
+      "reason": "SASKYLAKH の GBAS の停止。本文の施設の位置に点を描いており、Q 行は FIR 規模の中心と半径",
+      "reviewedAt": "2026-12-03",
+      "by": "2部"
+    }
+  ]
+}
