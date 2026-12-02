@@ -77,3 +77,26 @@ export async function admitMaritimeCollection(db:D1Database,sourceId:string,grou
  };
  return {admitted:true,budget:{bodyRequests:group==='chinaCentral'?46:16,reserve,finish}};
 }
+
+// HYDROPAC has its own allowance of two listing requests per two hours, kept
+// in a separate row: it neither shares the NAVAREA envelope nor adds a group
+// to the shared budget row (an older release would refuse such a row).
+export const HYDROPAC_REQUESTS=2;
+const HYDROPAC_ADMISSION_KEY='nav-new-collection:hydropac:v1';
+export async function admitHydropacCollection(db:D1Database,now=Date.now(),maxBytes=512*1024):Promise<{admitted:false;nextAllowedAt:number}|{admitted:true;budget:NavRequestBudget}> {
+ const interval=NAV_COLLECTION_WINDOW_MS;
+ const admission=await db.prepare(`INSERT INTO reference_cache(id,data,checked_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,checked_at=excluded.checked_at WHERE reference_cache.checked_at>=0 AND reference_cache.checked_at<=? AND json_valid(reference_cache.data) AND json_extract(reference_cache.data,'$.schemaVersion')=1 AND json_extract(reference_cache.data,'$.sourceId')='nga-hydropac' AND json_extract(reference_cache.data,'$.lastStartedAt')=reference_cache.checked_at`)
+  .bind(HYDROPAC_ADMISSION_KEY,JSON.stringify({schemaVersion:1,sourceId:'nga-hydropac',requests:HYDROPAC_REQUESTS,lastStartedAt:now}),now,now-interval).run();
+ if(!admission.meta.changes){
+  const rows=await db.prepare('SELECT checked_at FROM reference_cache WHERE id=?').bind(HYDROPAC_ADMISSION_KEY).all<{checked_at:number}>();
+  const prior=rows.results[0]?.checked_at;return {admitted:false,nextAllowedAt:Number.isFinite(prior)&&prior>=0&&prior+interval>now?prior+interval:now+interval};
+ }
+ let left=HYDROPAC_REQUESTS,finished=false;
+ const reserve=async(kind:NavRequestKind,bytes:number)=>{
+  if(finished)throw new MaritimeBudgetDeferred('Collection admission already closed');
+  if(kind!=='listing'||left<=0)throw new MaritimeBudgetDeferred('HYDROPAC request allowance used');
+  if(!Number.isInteger(bytes)||bytes<=0||bytes>maxBytes)throw new MaritimeBudgetDeferred('Invalid response byte reservation');
+  left--;return bytes;
+ };
+ return {admitted:true,budget:{bodyRequests:0,reserve,finish:()=>{finished=true;}}};
+}

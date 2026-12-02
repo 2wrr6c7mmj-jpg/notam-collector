@@ -83,6 +83,9 @@ jobs:
           FAA_NMS_CLIENT_SECRET: ${{ secrets.FAA_NMS_CLIENT_SECRET }}
           INPUT_CODES: ${{ inputs.codes }}
           INPUT_SOURCES: ${{ inputs.sources }}
+          # Set the repository variable NGA_HYDROPAC to "off" to stop HYDROPAC
+          # without changing the source profile (site/lib/nga-hydropac.ts).
+          NGA_HYDROPAC: ${{ vars.NGA_HYDROPAC }}
         run: |
           set -- --db state/notam.sqlite --out public --deadline-minutes 45
           [ -n "$INPUT_CODES" ] && set -- "$@" --codes "$INPUT_CODES"

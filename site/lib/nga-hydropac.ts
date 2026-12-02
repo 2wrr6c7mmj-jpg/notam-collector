@@ -29,7 +29,20 @@ const WEEKDAYS=['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SAT
 
 export type HydropacEvidence=Omit<NavareaEvidence,'navarea'>&{navarea:'HYDROPAC'};
 export type HydropacNotice=Notice&{navareaEvidence:HydropacEvidence};
-export type HydropacState={schemaVersion:1;asOf:number;url:string;sha256:string;listed:number;inRange:number;unrecognized:number;fetchedAt:number};
+export type HydropacState={schemaVersion:1;asOf:number;url:string;sha256:string;listed:number;inRange:number;unrecognized:number;fetchedAt:number}|{schemaVersion:1;stopped:true;stoppedAt:number};
+/**
+ * Stop switch. HYDROPAC is stopped by the collector, never by changing the
+ * source profile: once regional-30 is published, the assembler cannot read it
+ * with an older profile list. Stopped, no request is made and the source is
+ * published with no warnings and an explicitly empty membership, so every
+ * HYDROPAC warning leaves the site as a verified removal.
+ * Either set this to false, or set the repository variable NGA_HYDROPAC=off
+ * (read by the collect workflow).
+ */
+export const HYDROPAC_COLLECTION_ENABLED=true;
+export function hydropacCollectionEnabled(env:Record<string,string|undefined>|undefined=(globalThis as {process?:{env?:Record<string,string|undefined>}}).process?.env){
+ return HYDROPAC_COLLECTION_ENABLED&&String(env?.NGA_HYDROPAC??'').trim().toLowerCase()!=='off';
+}
 export type HydropacRecord=SourceRecord&{hydropac?:HydropacState};
 export type HydropacListEntry={number:number;year:number;dtg:string|null;header:string;body:string};
 
@@ -254,7 +267,13 @@ const ACTIVITIES:[RegExp,string][]=[
  [/\bVOLCANIC\b/,'火山活動'],[/\bWRECK\b/,'沈船'],[/\bADRIFT\b/,'漂流'],[/\bBUOY\b/,'ブイ'],[/\bLIGHT\b[^.]*\b(?:UNLIT|INOPERATIVE|EXTINGUISHED|MISSING|REDUCED)/,'灯火の異常'],
  [/\bPORT\(S\)|\bPORTS? (?:ARE )?CLOSED\b/,'港の閉鎖'],[/\bOFF AIR\b|\bUNRELIABLE\b/,'通信設備の停止'],
 ];
-export function hydropacPurpose(activityText:string){return militaryNav.test(activityText)||/\bHAZARDOUS OPERATIONS?\b/i.test(activityText)?'firing' as const:'other' as const;}
+// "EXERCISE EXTREME CAUTION" is advice to mariners, not a military exercise.
+const CAUTION=/\bEXERCISE\s+(?:(?:EXTREME|GREAT|DUE)\s+)?CAUTION\b/gi;
+const COORDINATE=/\b\d{1,2}-\d{2}(?:\.\d+)?[NS]\s+\d{1,3}-\d{2}(?:\.\d+)?[EW]?/g;
+/** Words only: no coordinates (their decimal points end sentences) and no caution advice. */
+const wording=(activityText:string)=>activityText.toUpperCase().replace(COORDINATE,' ').replace(CAUTION,' ').replace(/\s+/g,' ');
+export function hydropacPurpose(activityText:string){const s=wording(activityText);return militaryNav.test(s)||/\bHAZARDOUS OPERATIONS?\b/.test(s)?'firing' as const:'other' as const;}
+export function hydropacActivities(activityText:string){const s=wording(activityText);return [...new Set(ACTIVITIES.filter(([re])=>re.test(s)).map(([,label])=>label))];}
 
 export async function parseHydropacWarning(entry:HydropacListEntry,context:{asOf:number;listUrl:string;fetchedAt:number;now:number;previous?:HydropacNotice}):Promise<HydropacNotice|null>{
  const id=hydropacId(entry.number,entry.year),issued=entry.dtg?navareaUtcDtg(entry.dtg):null;
@@ -267,9 +286,9 @@ export async function parseHydropacWarning(entry:HydropacListEntry,context:{asOf
  const area=entry.body.split('\n').map(l=>l.trim()).filter(Boolean),names:string[]=[];
  for(const line of area){if(!/^[A-Z][A-Z .,'()/-]{1,60}\.$/.test(line)||/\d/.test(line)||/\b(?:OPERATIONS?|REPORTED|LIGHT|BUOY|REQUESTED|DNC)\b/.test(line))break;names.push(line.replace(/\.$/,''));}
  const text=[entry.dtg,entry.header,entry.body].filter(Boolean).join('\n');
- const kinds=[...new Set(ACTIVITIES.filter(([re])=>re.test(activity.toUpperCase())).map(([,label])=>label))];
+ const kinds=hydropacActivities(activity);
  const sourceUrl=hydropacWarningUrl(context.listUrl,id),old=context.previous?.navareaEvidence;
- const warnings=[...(timeUncertain?['実施日時の一部または全部を読み取れていません。原文で確認してください。']:[]),...(geo.uncertain?['区域の形を確定できないため、座標を点で示しています。']:[])];
+ const warnings=[...(timeUncertain?['実施日時の一部または全部を読み取れていません。']:[]),...(geo.uncertain?['区域の形を確定できないため、座標を点で示しています。']:[])];
  return {id,location:['HYDROPAC',...names].join(' / '),text,issued,start:schedule.periods[0]?.start??null,end:schedule.periods.at(-1)?.end??null,permanent:false,
   validityPeriods:schedule.periods,timeUncertain,lifecycleUncertain:cancellationUncertain,cancelled:false,purpose:hydropacPurpose(activity),shapes:geo.shapes,warnings,
   sourceUrl,sourceName:hydropacSource.name,sourceCountry:hydropacSource.country,
@@ -308,10 +327,11 @@ async function readCapped(response:Response,cap:number){
  * At most two requests: the published list, then the address NGA serves while
  * its site is under maintenance. A failure keeps the previous record.
  */
-export async function collectHydropacSource(source:NavSource,previous:HydropacRecord,options:{fetcher:typeof fetch;budget:NavRequestBudget;now?:number}):Promise<HydropacRecord>{
+export async function collectHydropacSource(source:NavSource,previous:HydropacRecord,options:{fetcher:typeof fetch;budget:NavRequestBudget;now?:number;enabled?:boolean}):Promise<HydropacRecord>{
  const now=options.now??Date.now(),failures:string[]=[];
  if(source.id!==hydropacSource.id||source.url!==hydropacSource.url)throw Error('Unverified HYDROPAC source');
- const prior=previous.hydropac;
+ if(options.enabled===false)return stoppedHydropac(source,previous,now);
+ const prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
  for(const url of HYDROPAC_URLS){
   let response:Response;
   try{
@@ -337,6 +357,10 @@ export async function collectHydropacSource(source:NavSource,previous:HydropacRe
  return {...previous,status:{...previous.status,...source,state:'error',checkedAt:now,detail:`在効一覧を取得できませんでした（${failures.join('、')}）。${previous.items.length?'前回の内容を表示しています。':''}`}};
 }
 
+/** The stopped record: no request, no warnings, fetch time kept so source clocks never go back. */
+export function stoppedHydropac(source:NavSource,previous:HydropacRecord,now:number):HydropacRecord{
+ return {...previous,items:[],hydropac:{schemaVersion:1,stopped:true,stoppedAt:now},status:{...previous.status,...source,state:'partial',checkedAt:now,fetchedAt:previous.status.fetchedAt,count:0,pages:0,detail:'取得を止めています。'}};
+}
 export type PublicHydropacNotice=Notice&{sourceId:string;publicProjection:'facts-only';navareaEvidence:HydropacEvidence};
 const finite=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 /** Facts only, built field by field. A self-cancellation already due removes the area and times. */
@@ -346,7 +370,7 @@ export function projectHydropacPublicNotice(n:HydropacNotice,now:number):PublicH
  const due=e.cancellationEffects.some(c=>c.self&&!c.uncertain&&!c.conditional&&finite(c.effectiveAt)&&c.effectiveAt!<=now);
  const sourceUrl=new URL(n.sourceUrl).href,x=n as HydropacNotice&{hydropacActivities?:string[];hydropacAreas?:string[]};
  const kinds=(x.hydropacActivities||[]).filter(k=>typeof k==='string').slice(0,6),areas=(x.hydropacAreas||[]).filter(a=>typeof a==='string').slice(0,6);
- const text=[n.id,...(areas.length?[`海域：${areas.join(' / ')}`]:[]),...(kinds.length?[`内容：${kinds.join('・')}`]:[]),'英語の原文は出典で確認してください。'].join('\n');
+ const text=[n.id,...(areas.length?[`海域：${areas.join(' / ')}`]:[]),...(kinds.length?[`内容：${kinds.join('・')}`]:[])].join('\n');
  const active=!due;
  return {id:n.id,location:n.location,text,issued:n.issued,start:active?n.start:null,end:active?n.end:null,permanent:false,purpose:n.purpose,
   shapes:active?n.shapes:[],validityPeriods:active?n.validityPeriods.map(p=>({start:p.start,end:p.end})):[],timeUncertain:active?n.timeUncertain===true:false,lifecycleUncertain:n.lifecycleUncertain===true,cancelled:due,
@@ -362,7 +386,7 @@ export function projectHydropacPublicNotice(n:HydropacNotice,now:number):PublicH
 export function projectHydropacPublicRecord(record:HydropacRecord,now:number){
  const items=(record.items as HydropacNotice[]).map(n=>projectHydropacPublicNotice(n,now)).filter((n):n is PublicHydropacNotice=>n!==null);
  const rejected=record.items.length-items.length,h=record.hydropac;
- const complete=!!h&&!rejected&&h.unrecognized===0&&['ok','partial'].includes(record.status.state);
+ const stopped=!!h&&'stopped' in h,complete=!!h&&!rejected&&(stopped||h.unrecognized===0)&&['ok','partial'].includes(record.status.state);
  const status={...record.status,count:items.length,...(rejected?{state:'partial' as const,detail:`${record.status.detail} 公開形式を確認できない${rejected}件を除外。`}:{}),
   ...(complete?{collection:{listingScopeComplete:true,pagination:false,metadataConflicts:0,listingDiagnostics:[{phase:'complete',outcome:'accepted'}],entries:items.map(n=>({url:n.sourceUrl}))}}:{})};
  return {...record,items,status};

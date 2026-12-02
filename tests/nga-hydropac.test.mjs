@@ -7,8 +7,9 @@ import {D1Shim} from '../runtime/d1.mjs';
 import {
   HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL, hydropacSource, isHydropacUrl, isHydropacWarningUrl,
   splitHydropacList, parseHydropacList, hydropacSchedule, hydropacCancellations, hydropacGeometry,
-  collectHydropacSource, projectHydropacPublicRecord,
+  collectHydropacSource, projectHydropacPublicRecord, hydropacPurpose, hydropacCollectionEnabled,
 } from '../site/lib/nga-hydropac.ts';
+import {admitHydropacCollection} from '../site/lib/nav-collection-budget.ts';
 import {getNavSources, MARITIME_SOURCE_PROFILE} from '../site/lib/nav-sources.ts';
 import {refreshNavSource, navPayload} from '../site/lib/nav-store.ts';
 
@@ -254,4 +255,63 @@ test('the active profile adds HYDROPAC to the reviewed regional sources', async 
   // A second collection within the admission interval reuses the saved record.
   const again = await refreshNavSource(db, 'nga-hydropac', async () => { throw new Error('not requested'); }, true);
   assert.equal(again.items.length, 27);
+});
+
+test('caution advice is not a military exercise; coordinates do not cut the wording', async () => {
+  assert.equal(hydropacPurpose('1. DERELICT VESSEL ADRIFT IN 13-00.00N 145-00.00E.\n2. MARINERS ARE ADVISED TO EXERCISE EXTREME CAUTION.'), 'other');
+  assert.equal(hydropacPurpose('VESSELS EXERCISE CAUTION IN VICINITY 13-00.00N 145-00.00E.'), 'other');
+  assert.equal(hydropacPurpose('VESSELS EXERCISE DUE CAUTION.'), 'other');
+  assert.equal(hydropacPurpose('1. GUNNERY EXERCISES 2300Z TO 0900Z DAILY 30 NOV THRU 30 DEC. EXERCISE GREAT CAUTION.'), 'firing');
+  assert.equal(hydropacPurpose('NAVAL EXERCISES IN AREA BOUND BY'), 'firing');
+  for (const id of ['HYDROPAC 3491/2026', 'HYDROPAC 2426/2026']) assert.deepEqual((await byId(id)).hydropacActivities, ['灯火の異常'], id);
+  const pub = projectHydropacPublicRecord({...(await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW}))}, NOW);
+  const light = pub.items.find(n => n.id === 'HYDROPAC 2426/2026');
+  assert.equal(light.text, 'HYDROPAC 2426/2026\n海域：BOHOL SEA / PHILIPPINES\n内容：灯火の異常');
+  assert.ok(pub.items.every(n => !/確認してください/.test(n.text + n.warnings.join(''))));
+});
+
+test('HYDROPAC has its own two-request allowance per two hours', async () => {
+  const db = freshDb();
+  const first = await admitHydropacCollection(db, NOW);
+  assert.equal(first.admitted, true);
+  assert.equal(await first.budget.reserve('listing', 1024), 1024);
+  await first.budget.reserve('listing', 1024);
+  await assert.rejects(first.budget.reserve('listing', 1024), /allowance/);
+  await assert.rejects((await admitHydropacCollection(freshDb(), NOW)).budget.reserve('body', 1024), /allowance/);
+  assert.equal((await admitHydropacCollection(db, NOW + 3600000)).admitted, false);
+  assert.equal((await admitHydropacCollection(db, NOW + 7200000)).admitted, true);
+  // The shared NAVAREA/China/Taiwan budget row is not touched.
+  assert.equal(await db.prepare("SELECT count(*) AS n FROM reference_cache WHERE id='nav-new-collection:budget:v1'").first('n'), 0);
+});
+
+test('stopping HYDROPAC keeps the profile, makes no request and empties the source with proof', async () => {
+  assert.equal(hydropacCollectionEnabled({}), true);
+  assert.equal(hydropacCollectionEnabled({NGA_HYDROPAC: 'off'}), false);
+  assert.equal(hydropacCollectionEnabled({NGA_HYDROPAC: ' OFF '}), false);
+  assert.equal(hydropacCollectionEnabled({NGA_HYDROPAC: 'on'}), true);
+  const db = freshDb();
+  const fetcher = async url => url === HYDROPAC_PRIMARY_URL ? text(LIST) : text('', 404);
+  const running = await refreshNavSource(db, 'nga-hydropac', fetcher, true);
+  assert.equal(running.items.length, 27);
+  await db.prepare("UPDATE nav_sources SET data=json_set(data,'$.status.checkedAt',0) WHERE id='nga-hydropac'").run();
+  const saved = process.env.NGA_HYDROPAC;
+  process.env.NGA_HYDROPAC = 'off';
+  let requested = 0;
+  try {
+    const stopped = await refreshNavSource(db, 'nga-hydropac', async () => { requested++; return text(LIST); }, true);
+    assert.equal(requested, 0);
+    assert.equal(stopped.items.length, 0);
+    assert.equal(stopped.status.fetchedAt, running.status.fetchedAt, 'the source clock does not go back');
+  } finally {
+    if (saved === undefined) delete process.env.NGA_HYDROPAC; else process.env.NGA_HYDROPAC = saved;
+  }
+  const payload = await navPayload(db);
+  assert.equal(payload.maritimeContract.profile, 'regional-30');
+  assert.equal(payload.sources.length, 30);
+  const row = payload.sources.find(s => s.id === 'nga-hydropac');
+  assert.equal(row.state, 'partial');
+  assert.equal(row.count, 0);
+  assert.deepEqual(row.collection.entries, []);
+  assert.equal(row.collection.listingScopeComplete, true);
+  assert.equal(payload.items.filter(n => n.sourceId === 'nga-hydropac').length, 0);
 });

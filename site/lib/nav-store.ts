@@ -1,5 +1,5 @@
 import {collectionProgress,withCollectionProgress} from './nav-collection-progress';
-import {collectHydropacSource,projectHydropacPublicRecord,type HydropacRecord} from './nga-hydropac';
+import {collectHydropacSource,projectHydropacPublicRecord,hydropacCollectionEnabled,stoppedHydropac,type HydropacRecord} from './nga-hydropac';
 import {collectNavareaSource,reconcileNavarea,projectNavareaPublicNotice,projectNavareaPublicRecord,type NavareaRecord,type NavareaNotice} from './navarea-pacific';
 import {readPrivateNavSources,writePrivateNavSource} from './nav-private-source-store';
 import {publicFactNotice} from './nav-facts-only';
@@ -7,7 +7,7 @@ import {collectTwMoaSource,restoreTwMoaRecord,serializeTwRecord} from './nav-tw-
 import {collectTwMotcSource} from './nav-tw-motc';
 import {reconcileTwVersions,twWithinHistory,twPublicNotice} from './nav-tw-evidence';
 import {selectTwPublicHistory,WINDOWED_TAIWAN_SOURCES} from './nav-tw-public-history';
-import {admitMaritimeCollection,maritimeInvocationBudget,type NavInvocationBudget} from './nav-collection-budget';
+import {admitMaritimeCollection,admitHydropacCollection,maritimeInvocationBudget,type NavInvocationBudget} from './nav-collection-budget';
 import {collectChinaFirstPage,readChinaFirstPageSources,writeChinaFirstPageSource,isChinaFirstPageNotice,projectChinaFirstPageNotice} from './nav-china-first-page';
 import {englishUtcMaritimeAnalysis} from "./nav-english-utc-periods";
 import {navPeriodAnalysis} from "./nav-period";
@@ -47,7 +47,7 @@ function initial(source: NavSource): SourceRecord {
   const saved = source.id === "zj-web" ? snapshot.map(navWarningToNotice) : [];
   return { items: saved, status: { ...source, state: "pending", checkedAt: null, fetchedAt: saved.length ? snapshot[0].snapshotAt : null, count: saved.length, pages: 0, detail: saved.length ? "初期保存データ。自動更新は未確認" : "未取得。掲載件数は不明" } };
 }
-function guardedSource(source:NavSource){return source.regionalPageLimit===2||['tw-fisheries','tw-moa-ship','tw-motc','navarea-public','nga-hydropac'].includes(source.parser||'');}
+function guardedSource(source:NavSource){return source.regionalPageLimit===2||['tw-fisheries','tw-moa-ship','tw-motc','navarea-public'].includes(source.parser||'');}
 async function records(db: D1Database,catalog:NavSource[]=navSources) {
   if(!catalog.length)return [];
   const ids=catalog.map(s=>s.id),scope=new Set(ids);
@@ -290,9 +290,12 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
       try{const collected=await collectNavareaSource(source,previous as NavareaRecord,{fetcher,budget:admission.budget,enabled:profile!=='legacy-24',now});const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await writePrivateNavSource(db,data,{id:`nav:${id}`,startedAt:now});return data;}finally{admission.budget.finish();}
     }
     if(source.parser==='nga-hydropac'){
-      // Shares the reviewed NAVAREA request envelope: two listing requests at most.
-      const admission=await admitMaritimeCollection(db,id,'navarea',invocation||maritimeInvocationBudget(),now);
-      if(!admission.admitted){if(invocation)invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return {...previous,status:{...previous.status,state:'partial' as const,detail:`新規取得の2時間間隔で待機中。次回受付 ${new Date(admission.nextAllowedAt).toISOString()}。保存済み資料を保持。`}};}
+      const save=async(collected:HydropacRecord)=>{const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(data)).run();return data;};
+      // Stopped: no admission and no request.
+      if(!hydropacCollectionEnabled())return await save(stoppedHydropac(source,previous as HydropacRecord,now));
+      // Its own two-request allowance; the NAVAREA envelope is untouched.
+      const admission=await admitHydropacCollection(db,now);
+      if(!admission.admitted)return {...previous,status:{...previous.status,state:'partial' as const,detail:`新規取得の2時間間隔で待機中。次回受付 ${new Date(admission.nextAllowedAt).toISOString()}。保存済み資料を保持。`}};
       try{const collected=await collectHydropacSource(source,previous as HydropacRecord,{fetcher,budget:admission.budget,now});const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(data)).run();return data;}finally{admission.budget.finish();}
     }
     const collected = catalog[index].parser === "jcg-navarea11" ? await collectJcgSource(catalog[index],previous,fetcher) : catalog[index].parser === "namria-navphil-json" ? await collectPhilippinesMaritime(catalog[index],previous,fetcher) : catalog[index].parser === "gicoms-html" ? await collectKoreaMaritime(catalog[index],previous,fetcher) : await collectSource(catalog[index], previous, fetcher);
