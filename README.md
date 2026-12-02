@@ -39,6 +39,18 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 | 添付と本文 | 実行中の一時ディレクトリだけに置き、保存も公開もしません（担当者の氏名・電話番号が入るため）。収集本体（`site/lib/nav-tw-fisheries.ts`）は通報のページだけを読み、添付は取得しません |
 | 失敗したとき | 収集の公開は止めず、台帳は前回のまま出します。取得できなかった通報は次回もう一度試します |
 
+## NGA HYDROPAC（nga-hydropac）
+
+米国 NGA の西太平洋・インド洋の航行警報の在効一覧（1 つのテキスト）を 2 時間に 1 回まで読み、南緯5度〜北緯66度・東経99〜180度に座標がある警報だけを出します（`site/lib/nga-hydropac.ts`）。取得元の組は `regional-30`（`regional-29` に HYDROPAC を足したもの）です。
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | 通常の一覧の URL、失敗したら保守中の URL。1 回に最大 2 リクエストで、ほかの取得元の取得量の枠とは別に数えます |
+| 失敗したとき | 前回の内容を残します |
+| 止めるとき | リポジトリの変数 `NGA_HYDROPAC` を `off` にする（Settings → Secrets and variables → Actions → Variables）か、`HYDROPAC_COLLECTION_ENABLED` を `false` にします。取得をせず、HYDROPAC を 0 件として出し、次の公開で NOTAM Watch から消えます。変数を消すと再開します |
+
+組を `regional-29` に戻して止めてはいけません。`regional-30` が一度公開されると、NOTAM Watch の組立は後退として受け付けず、公開が止まります。
+
 ## 安全性
 
 - 認証情報はGitHub Secretsだけに置き、コード・ログ・出力には含めません。

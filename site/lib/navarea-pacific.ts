@@ -71,7 +71,7 @@ function activity(text:string){
  const unique=[...new Map(periods.map(p=>[`${p.start}/${p.end}`,p])).values()].sort((a,b)=>a.start-b.start);
  return {periods:unique,timeUncertain:uncertain||!unique.length};
 }
-function simpleRing(points:[number,number][]){
+export function simpleRing(points:[number,number][]){
  const same=(a:number[],b:number[])=>a[0]===b[0]&&a[1]===b[1];
  const ring=points.length>1&&same(points[0],points[points.length-1])?points.slice(0,-1):points;
  if(ring.length<3||ring.length>512||new Set(ring.map(p=>p.join(','))).size!==ring.length)return false;
