@@ -1,0 +1,95 @@
+name: Re-read the Russian AIP for NOTAM Watch
+run-name: aip-ru-${{ github.event_name }}
+# Once per AIRAC cycle (every 28 days), re-read the parts of the Russian AIP
+# that NOTAM Watch draws named areas, route segments and radio aids from
+# (aip-ru/update.py): seven ENR documents from www.caica.ru. Runs daily; until
+# a new AIRAC effective date has passed it fetches nothing. Then it asks for
+# each document with its saved ETag/Last-Modified and downloads in full only
+# the groups with a changed document. The checked extract is kept on the
+# aip-ru branch, which only this job writes. A failed read or a failed check
+# leaves the saved extract in place, turns the run red, and after three
+# failures in one cycle waits for the next cycle.
+# Set the repository variable AIP_RU to "off" to stop this job.
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Read again even if this AIRAC cycle has been read or has failed three times
+        type: boolean
+        default: false
+      accept_drop:
+        description: Accept a table that shrank by more than 10% (only after checking that the AIP was reorganised)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: aip-ru
+  cancel-in-progress: false
+jobs:
+  read:
+    if: vars.AIP_RU != 'off'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the saved extract
+        run: |
+          set -e
+          work="$RUNNER_TEMP/aip-ru"
+          mkdir -p "$work" && cd "$work"
+          git init -q -b aip-ru
+          # Exactly refs/heads/aip-ru (a plain ls-remote pattern also matches
+          # claude/aip-ru). A listing failure stops the job.
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" aip-ru || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
+            git fetch -q --depth 1 "$url" refs/heads/aip-ru
+            git checkout -q -B aip-ru FETCH_HEAD
+          fi
+          echo "AIP_DIR=$work" >> "$GITHUB_ENV"
+      - name: Is a new AIRAC cycle due
+        id: due
+        env:
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: python3 aip-ru/update.py --dir "$AIP_DIR" --check $FORCE >> "$GITHUB_OUTPUT"
+      - name: Install pdftotext
+        if: steps.due.outputs.due == 'true'
+        run: sudo apt-get install -y -qq poppler-utils >/dev/null
+      - name: Read and check the documents
+        if: steps.due.outputs.due == 'true'
+        shell: bash
+        env:
+          FORCE: ${{ inputs.force && '--force' || '' }}
+          ACCEPT_DROP: ${{ inputs.accept_drop && '--accept-drop' || '' }}
+        run: |
+          # A failed read must fail the step (and the run), not just the tee.
+          set -o pipefail
+          python3 aip-ru/update.py --dir "$AIP_DIR" $FORCE $ACCEPT_DROP | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Commit a changed extract or cycle
+        # Also after a failed read: its count in state.json limits the retries.
+        if: always() && steps.due.outputs.due == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          cd "$AIP_DIR"
+          if [ -z "$(git status --porcelain)" ]; then echo "Nothing changed."; exit 0; fi
+          cat > README.md <<'EOF'
+          Written by the aip-ru workflow only. ru-aip.json is the part of AIP Russia
+          (Federal Air Transport Agency, www.caica.ru) that NOTAM Watch draws named
+          areas, ATS route segments and radio aids from: ENR 3.1.1-3.3, 4.1, 5.1 and
+          5.5, east of 95E or west of 160W. Coordinates are as published (PZ-90.11).
+          state.json is the AIRAC cycle last read, the documents' HTTP validators
+          and the failures of the current cycle.
+          EOF
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Russian AIP extract $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:aip-ru
