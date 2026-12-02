@@ -24,11 +24,13 @@ export const HYDROPAC_WINDOW={south:-5,north:66,west:99,east:180} as const;
 export const HYDROPAC_MAX_BYTES=512*1024;
 const REQUEST_MS=15000,DAY=86400000,MINUTE=60000;
 /**
- * Pause before the fallback address when the primary one failed for any
- * reason. A brief DNS or connection failure then has time to clear instead of
- * hitting both addresses at once.
+ * The second request of a collection waits until every other source is done
+ * and at least this long after the first. Both addresses are on one host, and
+ * its name resolution fails for minutes at a time; 15 seconds was not enough.
  */
-export const HYDROPAC_FALLBACK_PAUSE_MS=15000;
+export const HYDROPAC_RETRY_DELAY_MS=5*60000;
+/** A pending second request belongs to the collection that recorded it. */
+export const HYDROPAC_RETRY_TTL_MS=50*60000;
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 const MON='(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)';
 const WEEKDAYS=['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
@@ -49,7 +51,8 @@ export const HYDROPAC_COLLECTION_ENABLED=true;
 export function hydropacCollectionEnabled(env:Record<string,string|undefined>|undefined=(globalThis as {process?:{env?:Record<string,string|undefined>}}).process?.env){
  return HYDROPAC_COLLECTION_ENABLED&&String(env?.NGA_HYDROPAC??'').trim().toLowerCase()!=='off';
 }
-export type HydropacRecord=SourceRecord&{hydropac?:HydropacState};
+export type HydropacRetry={schemaVersion:1;at:number;url:string;first:string};
+export type HydropacRecord=SourceRecord&{hydropac?:HydropacState;hydropacRetry?:HydropacRetry};
 export type HydropacListEntry={number:number;year:number;dtg:string|null;header:string;body:string};
 
 /** Only the two published addresses; the primary one is the sole URL with a query. */
@@ -329,42 +332,73 @@ async function readCapped(response:Response,cap:number){
  return new TextDecoder().decode(bytes);
 }
 
-/**
- * At most two requests: the published list, then the address NGA serves while
- * its site is under maintenance. A failure keeps the previous record.
- */
-export async function collectHydropacSource(source:NavSource,previous:HydropacRecord,options:{fetcher:typeof fetch;budget:NavRequestBudget;now?:number;enabled?:boolean;pause?:(ms:number)=>Promise<void>}):Promise<HydropacRecord>{
- const now=options.now??Date.now(),failures:string[]=[];
- if(source.id!==hydropacSource.id||source.url!==hydropacSource.url)throw Error('Unverified HYDROPAC source');
- if(options.enabled===false)return stoppedHydropac(source,previous,now);
- const prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
- // Each address once, two requests at most. After any failure of the primary
- // address, wait before the fallback; nothing is retried after the fallback.
- const pause=options.pause??(ms=>new Promise<void>(r=>setTimeout(r,ms)));
- for(const [attempt,url] of HYDROPAC_URLS.entries()){
-  if(attempt>0)await pause(HYDROPAC_FALLBACK_PAUSE_MS);
-  let response:Response;
-  try{
-   const cap=await options.budget.reserve('listing',HYDROPAC_MAX_BYTES);
-   try{response=await options.fetcher(url,{method:'GET',redirect:'manual',headers:{Accept:'text/plain'},signal:AbortSignal.timeout(REQUEST_MS)});}
-   catch{failures.push('接続失敗');continue;}
-   if(response.url&&response.url!==url){await response.body?.cancel();failures.push('転送');continue;}
-   if(response.status!==200){await response.body?.cancel();failures.push(`HTTP ${response.status}`);continue;}
-   // The body itself decides: a maintenance page is HTML whatever its declared type.
-   const body=await readCapped(response,cap);
-   const parsed=await parseHydropacList(body,{listUrl:url,fetchedAt:now,now,previous:previous.items as HydropacNotice[]});
-   if(parsed.asOf>now+3*3600000)throw new Rejected('時点が未来');
-   if(prior&&parsed.asOf<prior.asOf)throw new Rejected('前回より古い一覧');
-   const state:HydropacState={schemaVersion:1,asOf:parsed.asOf,url,sha256:parsed.sha256,listed:parsed.listed,inRange:parsed.items.length,unrecognized:parsed.unrecognized,fetchedAt:now};
-   const asOf=new Date(parsed.asOf).toISOString().slice(0,16).replace('T',' ')+' UTC';
-   return {...previous,items:parsed.items,revision:previous.revision,hydropac:state,status:{...source,state:parsed.unrecognized?'partial':'ok',checkedAt:now,fetchedAt:now,count:parsed.items.length,pages:1,
-    detail:`${asOf} 時点の在効警報${parsed.listed}件のうち、南緯5度〜北緯66度・東経99〜180度に座標がある${parsed.items.length}件。${parsed.unrecognized?`番号を読めない見出し${parsed.unrecognized}件。`:''}`}};
-  }catch(error){
-   if(error instanceof Error&&error.name==='MaritimeBudgetDeferred'){failures.push('取得量の上限で保留');break;}
-   failures.push(error instanceof Rejected?error.message:'一覧の形式を確認できない');
-  }
+type Attempt={record:HydropacRecord}|{failure:{network:boolean;label:string;deferred?:boolean}};
+/** One request to one address. A transport failure is a network failure; any answer that is not the list is not. */
+async function attempt(source:NavSource,previous:HydropacRecord,url:string,o:{fetcher:typeof fetch;reserve:()=>Promise<number>;now:number}):Promise<Attempt>{
+ const now=o.now,prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
+ let response:Response;
+ try{
+  const cap=await o.reserve();
+  try{response=await o.fetcher(url,{method:'GET',redirect:'manual',headers:{Accept:'text/plain'},signal:AbortSignal.timeout(REQUEST_MS)});}
+  catch{return {failure:{network:true,label:'接続失敗'}};}
+  if(response.url&&response.url!==url){await response.body?.cancel();return {failure:{network:false,label:'転送'}};}
+  if(response.status!==200){await response.body?.cancel();return {failure:{network:false,label:`HTTP ${response.status}`}};}
+  // The body itself decides: a maintenance page is HTML whatever its declared type.
+  const body=await readCapped(response,cap);
+  const parsed=await parseHydropacList(body,{listUrl:url,fetchedAt:now,now,previous:previous.items as HydropacNotice[]});
+  if(parsed.asOf>now+3*3600000)throw new Rejected('時点が未来');
+  if(prior&&parsed.asOf<prior.asOf)throw new Rejected('前回より古い一覧');
+  const state:HydropacState={schemaVersion:1,asOf:parsed.asOf,url,sha256:parsed.sha256,listed:parsed.listed,inRange:parsed.items.length,unrecognized:parsed.unrecognized,fetchedAt:now};
+  const asOf=new Date(parsed.asOf).toISOString().slice(0,16).replace('T',' ')+' UTC';
+  const {hydropacRetry:_,...rest}=previous;
+  return {record:{...rest,items:parsed.items,revision:previous.revision,hydropac:state,status:{...source,state:parsed.unrecognized?'partial':'ok',checkedAt:now,fetchedAt:now,count:parsed.items.length,pages:1,
+   detail:`${asOf} 時点の在効警報${parsed.listed}件のうち、南緯5度〜北緯66度・東経99〜180度に座標がある${parsed.items.length}件。${parsed.unrecognized?`番号を読めない見出し${parsed.unrecognized}件。`:''}`}}};
+ }catch(error){
+  if(error instanceof Error&&error.name==='MaritimeBudgetDeferred')return {failure:{network:false,label:'取得量の上限で保留',deferred:true}};
+  // A connection cut while the body is read is still a network failure.
+  if(error instanceof TypeError||error instanceof Error&&(error.name==='TimeoutError'||error.name==='AbortError'))return {failure:{network:true,label:'受信の途中で切断'}};
+  return {failure:{network:false,label:error instanceof Rejected?error.message:'一覧の形式を確認できない'}};
  }
- return {...previous,status:{...previous.status,...source,state:'error',checkedAt:now,detail:`在効一覧を取得できませんでした（${failures.join('、')}）。${previous.items.length?'前回の内容を表示しています。':''}`}};
+}
+const failed=(source:NavSource,previous:HydropacRecord,now:number,reasons:string[],later:boolean):HydropacRecord=>{
+ const {hydropacRetry:_,...rest}=previous;
+ return {...rest,status:{...previous.status,...source,state:'error',checkedAt:now,detail:`在効一覧を取得できませんでした（${reasons.join('、')}）。${later?'収集の最後にもう一度取りに行きます。':''}${previous.items.length?'前回の内容を表示しています。':''}`}};
+};
+const otherUrl=(url:string)=>HYDROPAC_URLS.find(u=>u!==url)!;
+/**
+ * The first of at most two requests per collection. It goes to the address
+ * that answered last (the published one when none has). If it fails, the
+ * second request is recorded for the end of the collection
+ * (retryHydropacSource): after an answer that is not the list (503, a
+ * maintenance page, a redirect, a wrong format) it goes to the other address;
+ * after a network failure it goes to the same one, since both addresses share
+ * one host and the address that answered last is the likelier to answer.
+ */
+export async function collectHydropacSource(source:NavSource,previous:HydropacRecord,options:{fetcher:typeof fetch;budget:NavRequestBudget;now?:number;enabled?:boolean}):Promise<HydropacRecord>{
+ const now=options.now??Date.now();
+ if(source.id!==hydropacSource.id||source.url!==hydropacSource.url)throw Error('Unverified HYDROPAC source');
+ if(options.enabled===false){const {hydropacRetry:_,...rest}=stoppedHydropac(source,previous,now);return rest;}
+ const prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
+ const first=prior&&isHydropacUrl(prior.url)?new URL(prior.url).href:HYDROPAC_URLS[0];
+ const result=await attempt(source,previous,first,{fetcher:options.fetcher,reserve:()=>options.budget.reserve('listing',HYDROPAC_MAX_BYTES),now});
+ if('record' in result)return result.record;
+ if(result.failure.deferred)return failed(source,previous,now,[result.failure.label],false);
+ const retry:HydropacRetry={schemaVersion:1,at:now,url:result.failure.network?first:otherUrl(first),first:result.failure.label};
+ return {...failed(source,previous,now,[result.failure.label],true),hydropacRetry:retry};
+}
+/**
+ * The second request, made once at the end of the collection that recorded
+ * it. A retry from an earlier collection is dropped without a request.
+ */
+export async function retryHydropacSource(source:NavSource,previous:HydropacRecord,options:{fetcher:typeof fetch;now?:number}):Promise<HydropacRecord>{
+ const now=options.now??Date.now(),r=previous.hydropacRetry;
+ if(!r)return previous;
+ if(r.schemaVersion!==1||!isHydropacUrl(r.url)||!(now-r.at>=0&&now-r.at<=HYDROPAC_RETRY_TTL_MS)){const {hydropacRetry:_,...rest}=previous;return rest;}
+ // The pending record is the single remaining request; it is spent before the request is made.
+ let spent=false;
+ const result=await attempt(source,previous,r.url,{fetcher:options.fetcher,reserve:async()=>{if(spent)throw Object.assign(new Error('HYDROPAC retry spent'),{name:'MaritimeBudgetDeferred'});spent=true;return HYDROPAC_MAX_BYTES;},now});
+ if('record' in result)return result.record;
+ return failed(source,previous,now,[r.first,`${Math.round((now-r.at)/60000)}分後に${result.failure.label}`],false);
 }
 
 /** The stopped record: no request, no warnings, fetch time kept so source clocks never go back. */

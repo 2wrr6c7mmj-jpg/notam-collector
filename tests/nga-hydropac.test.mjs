@@ -7,11 +7,11 @@ import {D1Shim} from '../runtime/d1.mjs';
 import {
   HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL, hydropacSource, isHydropacUrl, isHydropacWarningUrl,
   splitHydropacList, parseHydropacList, hydropacSchedule, hydropacCancellations, hydropacGeometry,
-  collectHydropacSource, projectHydropacPublicRecord, hydropacPurpose, hydropacCollectionEnabled, HYDROPAC_FALLBACK_PAUSE_MS,
+  collectHydropacSource, projectHydropacPublicRecord, hydropacPurpose, hydropacCollectionEnabled, retryHydropacSource, HYDROPAC_RETRY_DELAY_MS,
 } from '../site/lib/nga-hydropac.ts';
 import {admitHydropacCollection} from '../site/lib/nav-collection-budget.ts';
 import {getNavSources, MARITIME_SOURCE_PROFILE} from '../site/lib/nav-sources.ts';
-import {refreshNavSource, navPayload} from '../site/lib/nav-store.ts';
+import {refreshNavSource, navPayload, finishPendingHydropac} from '../site/lib/nav-store.ts';
 
 // The in-force list as NGA published it at 011420Z DEC 26 (US government work).
 const LIST = readFileSync(new URL('./fixtures/nga/DailyMemPAC.txt', import.meta.url), 'utf8');
@@ -174,32 +174,38 @@ test('only the two published addresses are requested, at most twice', async () =
   const calls = [];
   const maintenance = async (url, init) => { calls.push([url, init.redirect, Object.keys(init.headers)]); return url === HYDROPAC_PRIMARY_URL ? text('<html>down</html>', 503, 'text/html') : text(LIST); };
   const b = budget();
-  const fallback = await collectHydropacSource(hydropacSource, previous, {fetcher: maintenance, budget: b, now: NOW, pause: async () => {}});
+  const first = await collectHydropacSource(hydropacSource, previous, {fetcher: maintenance, budget: b, now: NOW});
+  assert.equal(b.used(), 1, 'one request in the first pass');
+  assert.equal(first.status.state, 'error');
+  assert.deepEqual(first.hydropacRetry, {schemaVersion: 1, at: NOW, url: HYDROPAC_FALLBACK_URL, first: 'HTTP 503'});
+  const fallback = await retryHydropacSource(hydropacSource, first, {fetcher: maintenance, now: NOW + HYDROPAC_RETRY_DELAY_MS});
   assert.deepEqual(calls.map(c => c[0]), [HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL]);
   assert.ok(calls.every(c => c[1] === 'manual' && c[2].join() === 'Accept'), 'no redirects followed and no identifying headers');
-  assert.equal(b.used(), 2);
   assert.equal(fallback.status.state, 'ok');
+  assert.equal(fallback.hydropacRetry, undefined);
   assert.equal(fallback.items.length, 27);
   assert.equal(fallback.hydropac.url, HYDROPAC_FALLBACK_URL);
   assert.ok(fallback.items.every(n => n.sourceUrl.startsWith(HYDROPAC_FALLBACK_URL + '#HYDROPAC-')));
 
   calls.length = 0;
-  const primary = await collectHydropacSource(hydropacSource, previous, {fetcher: async (url, init) => { calls.push([url]); return text(LIST); }, budget: budget(), now: NOW, pause: async () => {}});
-  assert.equal(calls.length, 1, 'the fallback is not requested when the list was read');
+  const primary = await collectHydropacSource(hydropacSource, previous, {fetcher: async (url, init) => { calls.push([url]); return text(LIST); }, budget: budget(), now: NOW});
+  assert.equal(calls.length, 1, 'nothing more is requested when the list was read');
   assert.equal(primary.hydropac.url, HYDROPAC_PRIMARY_URL);
+  assert.equal(primary.hydropacRetry, undefined);
 
   // Both fail: the previous record is kept as it was.
-  const failed = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => { throw new TypeError('fetch failed'); }, budget: budget(), now: NOW + 7200000, pause: async () => {}});
+  const pending = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => { throw new TypeError('fetch failed'); }, budget: budget(), now: NOW + 7200000});
+  const failed = await retryHydropacSource(hydropacSource, pending, {fetcher: async () => { throw new TypeError('fetch failed'); }, now: NOW + 7200000 + HYDROPAC_RETRY_DELAY_MS});
   assert.equal(failed.status.state, 'error');
   assert.equal(failed.items, fallback.items);
   assert.equal(failed.hydropac, fallback.hydropac);
   assert.equal(failed.status.fetchedAt, fallback.status.fetchedAt);
 
   // A redirect or an older list is not accepted.
-  const moved = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => new Response(null, {status: 302, headers: {location: 'https://example.com/'}}), budget: budget(), now: NOW, pause: async () => {}});
+  const moved = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => new Response(null, {status: 302, headers: {location: 'https://example.com/'}}), budget: budget(), now: NOW});
   assert.equal(moved.status.state, 'error');
   const older = LIST.replace('011420Z DEC 26', '301420Z NOV 26');
-  const stale = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => text(older), budget: budget(), now: NOW, pause: async () => {}});
+  const stale = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => text(older), budget: budget(), now: NOW});
   assert.equal(stale.status.state, 'error');
   assert.equal(stale.items, fallback.items);
 
@@ -208,10 +214,11 @@ test('only the two published addresses are requested, at most twice', async () =
   const deferred = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => { requested++; return text(LIST); }, budget: {bodyRequests: 0, reserve: async () => { const e = new Error('deferred'); e.name = 'MaritimeBudgetDeferred'; throw e; }, finish() {}}, now: NOW});
   assert.equal(requested, 0);
   assert.equal(deferred.items, fallback.items);
+  assert.equal(deferred.hydropacRetry, undefined, 'a spent budget leaves no second request');
 });
 
 test('public facts carry no original text and prove the current membership', async () => {
-  const record = await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW, pause: async () => {}});
+  const record = await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW});
   const pub = projectHydropacPublicRecord(record, NOW);
   assert.equal(pub.items.length, 27);
   assert.deepEqual(pub.status.collection.entries.map(e => e.url), pub.items.map(n => n.sourceUrl));
@@ -266,7 +273,7 @@ test('caution advice is not a military exercise; coordinates do not cut the word
   assert.equal(hydropacPurpose('1. GUNNERY EXERCISES 2300Z TO 0900Z DAILY 30 NOV THRU 30 DEC. EXERCISE GREAT CAUTION.'), 'firing');
   assert.equal(hydropacPurpose('NAVAL EXERCISES IN AREA BOUND BY'), 'firing');
   for (const id of ['HYDROPAC 3491/2026', 'HYDROPAC 2426/2026']) assert.deepEqual((await byId(id)).hydropacActivities, ['灯火の異常'], id);
-  const pub = projectHydropacPublicRecord({...(await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW, pause: async () => {}}))}, NOW);
+  const pub = projectHydropacPublicRecord({...(await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW}))}, NOW);
   const light = pub.items.find(n => n.id === 'HYDROPAC 2426/2026');
   assert.equal(light.text, 'HYDROPAC 2426/2026\n海域：BOHOL SEA / PHILIPPINES\n内容：灯火の異常');
   assert.ok(pub.items.every(n => !/確認してください/.test(n.text + n.warnings.join(''))));
@@ -319,44 +326,81 @@ test('stopping HYDROPAC keeps the profile, makes no request and empties the sour
 });
 
 const netError = code => Object.assign(new TypeError('fetch failed'), {cause: Object.assign(new Error('getaddrinfo ' + code), {code})});
-async function attempt(answers) {
-  const calls = [], pauses = [], b = budget();
-  const fresh = {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}};
-  const record = await collectHydropacSource(hydropacSource, fresh, {
-    fetcher: async url => { calls.push(url === HYDROPAC_PRIMARY_URL ? 'primary' : 'fallback'); const a = answers.shift(); if (a instanceof Error) throw a; return a(); },
-    budget: b, now: NOW, pause: async ms => { pauses.push(ms); },
-  });
-  return {record, calls, pauses, reserved: b.used()};
+const fresh = () => ({items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}});
+async function collection(answers, previous = fresh()) {
+  const calls = [], b = budget();
+  const fetcher = async url => { calls.push(url === HYDROPAC_PRIMARY_URL ? 'primary' : 'fallback'); const a = answers.shift(); if (a instanceof Error) throw a; return a(); };
+  const first = await collectHydropacSource(hydropacSource, previous, {fetcher, budget: b, now: NOW});
+  const record = await retryHydropacSource(hydropacSource, first, {fetcher, now: NOW + HYDROPAC_RETRY_DELAY_MS});
+  return {first, record, calls, reserved: b.used()};
 }
 
-test('the fallback is requested once, 15 s after any failure of the primary; two requests at most', async () => {
-  assert.equal(HYDROPAC_FALLBACK_PAUSE_MS, 15000);
-  for (const primary of [
-    () => text('<html>down</html>', 503, 'text/html'),
-    () => text('<!DOCTYPE html><html><body>maintenance</body></html>'),
-    () => text('', 404),
-    netError('EAI_AGAIN'),
-    new TypeError('fetch failed'),
-    Object.assign(new Error('aborted'), {name: 'TimeoutError'}),
-  ]) {
-    const r = await attempt([primary, () => text(LIST)]);
+test('after an answer that is not the list, the second request goes to the other address', async () => {
+  assert.equal(HYDROPAC_RETRY_DELAY_MS, 5 * 60000);
+  for (const answer of [() => text('<html>down</html>', 503, 'text/html'), () => text('<!DOCTYPE html><html><body>maintenance</body></html>'), () => text('', 404)]) {
+    const r = await collection([answer, () => text(LIST)]);
     assert.deepEqual(r.calls, ['primary', 'fallback']);
-    assert.deepEqual(r.pauses, [HYDROPAC_FALLBACK_PAUSE_MS]);
+    assert.equal(r.reserved, 1);
     assert.equal(r.record.status.state, 'ok');
     assert.equal(r.record.hydropac.url, HYDROPAC_FALLBACK_URL);
   }
 });
 
-test('no pause when the primary works; nothing after the fallback', async () => {
-  let r = await attempt([() => text(LIST)]);
-  assert.deepEqual(r.calls, ['primary']);
-  assert.deepEqual(r.pauses, []);
-  assert.equal(r.reserved, 1);
-  r = await attempt([netError('EAI_AGAIN'), netError('EAI_AGAIN'), () => text(LIST)]);
-  assert.deepEqual(r.calls, ['primary', 'fallback']);
-  assert.equal(r.reserved, 2);
-  assert.deepEqual(r.pauses, [HYDROPAC_FALLBACK_PAUSE_MS]);
-  assert.equal(r.record.status.state, 'error', 'the previous record is kept');
-  r = await attempt([() => text('', 503), () => text('', 503), () => text(LIST)]);
-  assert.deepEqual(r.calls, ['primary', 'fallback']);
+test('after a network failure, the second request goes to the address that answered last', async () => {
+  for (const failure of [netError('EAI_AGAIN'), new TypeError('fetch failed'), Object.assign(new Error('aborted'), {name: 'TimeoutError'})]) {
+    const r = await collection([failure, () => text(LIST)]);
+    assert.deepEqual(r.calls, ['primary', 'primary'], 'no answer yet: the published address');
+    assert.equal(r.record.status.state, 'ok');
+  }
+  // The fallback answered last time: both requests go there.
+  const ok = (await collection([() => text('', 503), () => text(LIST)])).record;
+  const r = await collection([netError('EAI_AGAIN'), () => text(LIST)], ok);
+  assert.deepEqual(r.calls, ['fallback', 'fallback']);
+  assert.equal(r.record.hydropac.url, HYDROPAC_FALLBACK_URL);
+  // Two requests at most: a failed second request ends the collection.
+  const both = await collection([netError('EAI_AGAIN'), netError('EAI_AGAIN'), () => text(LIST)], ok);
+  assert.deepEqual(both.calls, ['fallback', 'fallback']);
+  assert.equal(both.record.status.state, 'error');
+  assert.equal(both.record.hydropacRetry, undefined);
+  assert.match(both.record.status.detail, /5分後/);
+  assert.equal(both.record.items, ok.items, 'the previous record is kept');
+});
+
+test('a second request is made once, only in the collection that recorded it', async () => {
+  const {first} = await collection([netError('EAI_AGAIN'), netError('EAI_AGAIN')]);
+  let requested = 0;
+  const stale = await retryHydropacSource(hydropacSource, {...first, hydropacRetry: {...first.hydropacRetry, at: NOW - 60 * 60000}}, {fetcher: async () => { requested++; return text(LIST); }, now: NOW});
+  assert.equal(requested, 0);
+  assert.equal(stale.hydropacRetry, undefined);
+  const none = await retryHydropacSource(hydropacSource, (await collection([() => text(LIST)])).record, {fetcher: async () => { requested++; return text(LIST); }, now: NOW});
+  assert.equal(requested, 0);
+  assert.equal(none.status.state, 'ok');
+});
+
+test('the collector makes the second request after the other sources, five minutes on, inside the deadline', async () => {
+  const db = freshDb();
+  let clock = Date.now();
+  const calls = [];
+  const fetcher = async url => { calls.push(url); return calls.length === 1 ? Promise.reject(netError('EAI_AGAIN')) : text(LIST); };
+  const first = await refreshNavSource(db, 'nga-hydropac', fetcher, true);
+  assert.equal(first.status.state, 'error');
+  assert.equal(calls.length, 1);
+  clock += 60000; // the other sources took a minute
+  const waits = [];
+  const done = await finishPendingHydropac(db, fetcher, {deadline: clock + 40 * 60000, clock: () => clock, pause: async ms => { waits.push(ms); clock += ms; }});
+  assert.ok(Math.abs(waits[0] - 4 * 60000) < 5000, 'waits until five minutes after the first request');
+  assert.equal(calls.length, 2);
+  assert.equal(done.status.state, 'ok');
+  assert.equal(done.items.length, 27);
+  assert.equal(await finishPendingHydropac(db, fetcher, {deadline: clock + 40 * 60000, clock: () => clock}), null, 'nothing left to do');
+
+  // Too close to the deadline: no second request, and the pending note is cleared.
+  const db2 = freshDb();
+  const calls2 = [];
+  await refreshNavSource(db2, 'nga-hydropac', async url => { calls2.push(url); throw netError('EAI_AGAIN'); }, true);
+  const t = Date.now();
+  const skipped = await finishPendingHydropac(db2, async () => { calls2.push('x'); return text(LIST); }, {deadline: t + 3 * 60000, clock: () => t, pause: async () => { throw Error('no wait'); }});
+  assert.equal(calls2.length, 1);
+  assert.equal(skipped.hydropacRetry, undefined);
+  assert.doesNotMatch(skipped.status.detail, /もう一度/);
 });
