@@ -454,8 +454,12 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     point: pointPath,
     newElements,
     rebased,
-    files: listed.length,
-    readBytes: listed.reduce((n, f) => n + f.bytes, 0) + Buffer.byteLength(pointText),
+    // What a reader fetches for this point: the point, its full point, the entry files.
+    readFiles: listed.length + 1 + (point.delta ? 1 : 0),
+    readBytes:
+      listed.reduce((n, f) => n + f.bytes, 0) +
+      Buffer.byteLength(pointText) +
+      (point.delta ? fs.statSync(path.join(dir, ROOT, point.delta.from)).size : 0),
     written,
   };
 }

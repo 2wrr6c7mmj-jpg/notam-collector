@@ -54,7 +54,7 @@ described in the README of the main branch.
 
 const line = result.recorded
   ? `Recorded ${result.buildAt} (${result.sha256.slice(0, 16)}): ${result.newElements} new elements, ` +
-    `${result.written} bytes written; reading this point takes ${result.files + 1} files, ${result.readBytes} bytes.`
+    `${result.written} bytes written; reading this point takes ${result.readFiles} files, ${result.readBytes} bytes.`
   : `Already recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}). Nothing written.`;
 console.log(line);
 append(values.summary, line + '\n');

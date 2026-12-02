@@ -28,8 +28,9 @@ jobs:
           node-version: '22'
       - name: Test the archive code
         run: node --test tests/archive-*.test.mjs
-      # Only the files the recorder reads: the newest point, the entry files it
-      # lists, and the day indexes. Other files stay on the server.
+      # Only the files the recorder reads: the day indexes, the newest point,
+      # the full point it may be based on, and the entry files it lists.
+      # Everything else stays on the server.
       - name: Check out the archive branch
         run: |
           set -e
@@ -40,13 +41,12 @@ jobs:
             cd "$dir"
             git sparse-checkout set --no-cone /README.md /v1/latest.json /v1/index/
             git checkout -q archive
-            if [ -f v1/latest.json ]; then
-              point=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("v1/latest.json","utf8")).point)')
-              git sparse-checkout add "/v1/$point"
-              git sparse-checkout add $(node -e '
-                const p = JSON.parse(require("fs").readFileSync("v1/" + process.argv[1], "utf8"));
-                console.log(p.files.map(f => "/v1/" + f.name).join(" "));' "$point")
-            fi
+            for round in 1 2 3; do
+              paths=$(node "$GITHUB_WORKSPACE/archive/needed.mjs" .)
+              [ -z "$paths" ] && break
+              git sparse-checkout add $paths
+            done
+            test -z "$(node "$GITHUB_WORKSPACE/archive/needed.mjs" .)"
           else
             echo "No archive branch yet; this run starts it."
             git init -q -b archive "$dir"

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
+import {execFileSync} from 'node:child_process';
 import {BASE_TIER, ROOT, dayIndex, latest, pointAt, pointBySha, rebuild, record} from '../archive/store.mjs';
 import {applyPatch, decodeRefs, diff, encodeRefs} from '../archive/format.mjs';
 
@@ -229,4 +230,33 @@ test('patches and refs round-trip', () => {
   const runs = encodeRefs(refs);
   assert.deepEqual(runs, [0, 5, 3, 1, 0, 1, 0, -6, 1, 2, 9, 2]);
   assert.deepEqual(decodeRefs(runs), refs);
+});
+
+test('needed.mjs lists the files the next record reads that are not checked out', () => {
+  const dir = tmp();
+  const w = world(9);
+  record(dir, w.snapshot(T0));
+  for (let i = 1; i < 6; i++) record(dir, w.step(T0 + i * H2), {maxChain: 2});
+  const top = latest(dir);
+  const point = JSON.parse(fs.readFileSync(path.join(dir, ROOT, top.point)));
+  const expected = [top.point, ...(point.delta ? [point.delta.from] : []), ...point.files.map(f => f.name)];
+  const run = () =>
+    execFileSync(process.execPath, [new URL('../archive/needed.mjs', import.meta.url).pathname, dir], {
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .filter(Boolean)
+      .sort();
+  assert.deepEqual(run(), []);
+  // A sparse checkout starts with the indexes and latest.json only.
+  for (const rel of expected) fs.rmSync(path.join(dir, ROOT, rel), {force: true});
+  assert.deepEqual(run(), [`/${ROOT}/${top.point}`]);
+  fs.writeFileSync(path.join(dir, ROOT, top.point), JSON.stringify(point));
+  assert.deepEqual(
+    run(),
+    expected
+      .slice(1)
+      .map(rel => `/${ROOT}/${rel}`)
+      .sort(),
+  );
 });
