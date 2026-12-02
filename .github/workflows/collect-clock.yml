@@ -1,0 +1,44 @@
+name: Collection clock
+run-name: collect-clock-${{ github.event_name }}
+# GitHub drops most scheduled runs of this repository (2026-12-02: the
+# collection's three schedules started 3 times in 15 hours). This clock is one
+# long run (5 h 30 min, the job limit is 6 h) that starts the collection every
+# 2 hours at UTC even hours :35 and the HYDROPAC copy job every 20 minutes
+# (tools/collect-clock.mjs), then starts its own next run (workflow_dispatch
+# with the job token does start runs). The schedule below restarts the chain
+# when it breaks; the concurrency group keeps one clock running and at most
+# one waiting. The collection's and the copy job's own schedules stay as well.
+# Stop: set the repository variable COLLECT_RELAY to "off" and cancel the
+# running "Collection clock" run (README).
+on:
+  schedule:
+    - cron: '23 */3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: collect-clock
+  cancel-in-progress: false
+jobs:
+  clock:
+    if: github.ref == 'refs/heads/main' && vars.COLLECT_RELAY != 'off'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run the clock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NGA_HYDROPAC: ${{ vars.NGA_HYDROPAC }}
+        run: node tools/collect-clock.mjs run
+      - name: Hand over to the next run
+        if: success() && vars.COLLECT_RELAY != 'off'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/collect-clock.mjs handover

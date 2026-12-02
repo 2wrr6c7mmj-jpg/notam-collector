@@ -1,0 +1,117 @@
+// The collection clock: one long run that starts the collection and the
+// HYDROPAC copy job on time, then hands over to the next run of itself.
+//
+// GitHub drops most scheduled runs of this repository (2026-12-02: the
+// collection's three schedules started 3 times in 15 hours), so the
+// collection was hours out of date. A run started by the API
+// (workflow_dispatch with the job's token) does start, so this clock starts
+// the work itself: every 2 hours at UTC even hours :35 (as the collection's
+// own schedule meant: done before NOTAM Watch publishes at odd hours :13),
+// and the copy job every 20 minutes. The schedules stay as a fallback when
+// the chain is broken; the collection's concurrency group and its 100-minute
+// check keep the two from collecting twice.
+//
+//   node tools/collect-clock.mjs run       (GH_TOKEN, GITHUB_REPOSITORY)
+//   node tools/collect-clock.mjs handover
+import {pathToFileURL} from 'node:url';
+
+const MINUTE = 60000, HOUR = 60 * MINUTE;
+export const SLOT_EVERY = 2 * HOUR, SLOT_OFFSET = 35 * MINUTE;   // UTC even hours :35
+export const COLLECT_DUE = 100 * MINUTE;    // the collection's own "recent" window
+export const COLLECT_RETRY = 30 * MINUTE;   // a start for a slot is repeated once after this, if still not covered
+export const MIRROR_EVERY = 20 * MINUTE;    // the copy job limits its own requests to NGA
+export const RUN_MS = 330 * MINUTE;         // 5 h 30 min (the job limit is 6 h)
+export const CHECK_EVERY = 5 * MINUTE;
+const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
+
+/** The latest collection slot at or before now. */
+export function lastSlot(now) {
+  return Math.floor((now - SLOT_OFFSET) / SLOT_EVERY) * SLOT_EVERY + SLOT_OFFSET;
+}
+/**
+ * Start the collection when the latest slot is not covered by a collection
+ * (the data branch was last written before it), the last collection is at
+ * least COLLECT_DUE old, none is running or waiting, and this slot was not
+ * started in the last COLLECT_RETRY.
+ */
+export function collectionDue({now, lastCollectionAt, active, lastStartFor}) {
+  if (active) return false;
+  const slot = lastSlot(now);
+  if (Number.isFinite(lastCollectionAt) && (lastCollectionAt >= slot || now - lastCollectionAt < COLLECT_DUE)) return false;
+  if (lastStartFor && lastStartFor.slot === slot && now - lastStartFor.at < COLLECT_RETRY) return false;
+  return true;
+}
+
+export function github({token, repo, api = 'https://api.github.com', fetcher = fetch}) {
+  const call = async (method, path, body) => {
+    const response = await fetcher(`${api}/repos/${repo}${path}`, {method, headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? {'Content-Type': 'application/json'} : {})}, ...(body ? {body: JSON.stringify(body)} : {}), signal: AbortSignal.timeout(20000)});
+    if (response.status === 401 || response.status === 403) { const e = new Error(`GitHub refused (HTTP ${response.status})`); e.refused = true; throw e; }
+    if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
+    return response.status === 204 ? null : response.json();
+  };
+  return {
+    /** Time of the data branch's last commit (each collection writes one); null when there is none. */
+    async lastCollectionAt() {
+      try { const b = await call('GET', '/branches/data'); return Date.parse(b.commit.commit.committer.date); }
+      catch (e) { if (/HTTP 404/.test(e.message)) return null; throw e; }
+    },
+    /** Whether a run of the workflow is waiting or running (besides `except`). */
+    async active(workflow, except) {
+      for (const status of ACTIVE) {
+        const r = await call('GET', `/actions/workflows/${workflow}/runs?status=${status}&per_page=20`);
+        if ((r.workflow_runs || []).some(run => String(run.id) !== String(except))) return true;
+      }
+      return false;
+    },
+    async dispatch(workflow, inputs) { await call('POST', `/actions/workflows/${workflow}/dispatches`, {ref: 'main', ...(inputs ? {inputs} : {})}); },
+  };
+}
+
+/** One run of the clock. Returns counts; throws when GitHub refuses the token (no handover then). */
+export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), runMs = RUN_MS, mirror = true, log = console.log}) {
+  const start = clock();
+  let lastStartFor = null, nextCheck = start, nextMirror = start;
+  const counts = {collections: 0, mirrors: 0, failures: 0};
+  while (clock() - start < runMs) {
+    const now = clock();
+    try {
+      if (now >= nextCheck) {
+        nextCheck = now + CHECK_EVERY;
+        const lastCollectionAt = await gh.lastCollectionAt();
+        if (collectionDue({now, lastCollectionAt, active: false, lastStartFor}) && !(await gh.active('collect.yml'))) {
+          await gh.dispatch('collect.yml', {if_due: 'true'});
+          lastStartFor = {slot: lastSlot(now), at: now};
+          counts.collections++;
+          log(`collect: last collection ${lastCollectionAt ? Math.round((now - lastCollectionAt) / MINUTE) + ' min ago' : 'none'}, started collect.yml`);
+        }
+      }
+      if (mirror && now >= nextMirror) {
+        nextMirror = now + MIRROR_EVERY;
+        if (!(await gh.active('hydropac-mirror.yml'))) { await gh.dispatch('hydropac-mirror.yml'); counts.mirrors++; }
+      }
+    } catch (error) {
+      if (error.refused) throw error;
+      counts.failures++;
+      log(`::warning title=collection clock::${String(error.message).slice(0, 200)}`);
+    }
+    await sleep(Math.max(1000, Math.min(nextCheck, mirror ? nextMirror : nextCheck) - clock()));
+  }
+  return counts;
+}
+
+/** Start the next run of the clock, unless one is already waiting (the concurrency group keeps one running). */
+export async function handover({gh, self, log = console.log}) {
+  if (await gh.active('collect-clock.yml', self)) { log('A clock run is already waiting; no handover.'); return false; }
+  await gh.dispatch('collect-clock.yml');
+  return true;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const gh = github({token: process.env.GH_TOKEN, repo: process.env.GITHUB_REPOSITORY, api: process.env.GITHUB_API_URL || 'https://api.github.com'});
+  if (process.argv[2] === 'handover') await handover({gh, self: process.env.GITHUB_RUN_ID});
+  else {
+    const counts = await runClock({gh, runMs: Number(process.env.RUN_MINUTES || 330) * MINUTE, mirror: String(process.env.NGA_HYDROPAC || '').trim().toLowerCase() !== 'off'});
+    console.log(`::notice title=collection clock::collection started ${counts.collections} times, copy job ${counts.mirrors} times, failures ${counts.failures}`);
+    if (counts.failures > 20) { console.log('::error title=collection clock::too many failures'); process.exit(1); }
+  }
+}

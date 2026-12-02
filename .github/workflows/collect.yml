@@ -27,6 +27,10 @@ on:
         description: 'One-time: copy still-relevant Chinese warnings from the legacy Sites payload before collecting'
         type: boolean
         default: false
+      if_due:
+        description: 'Skip when the last collection finished less than 100 minutes ago (set by the collection clock)'
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -61,7 +65,8 @@ jobs:
             last=$(git show -s --format=%ct FETCH_HEAD)
             age=$(( ($(date +%s) - last) / 60 ))
             echo "Last collection finished ${age} minutes ago."
-            if [ "${{ github.event_name }}" = schedule ] && [ "$age" -lt 100 ]; then
+            # Scheduled runs and the clock's starts (if_due) skip a slot already covered.
+            if { [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.if_due }}" = true ]; } && [ "$age" -lt 100 ]; then
               echo "SKIP=1" >> "$GITHUB_ENV"
               echo "Skipping: a recent collection already covers this slot." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
