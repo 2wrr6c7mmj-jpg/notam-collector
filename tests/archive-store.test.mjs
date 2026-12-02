@@ -173,11 +173,21 @@ test('a snapshot already recorded writes nothing', () => {
   );
 });
 
-test('a snapshot older than the newest point is refused', () => {
+test('a snapshot built before the newest point is left out, and one recorded earlier is not recorded again', () => {
   const dir = tmp();
   const w = world(4);
-  record(dir, w.snapshot(T0 + H2));
-  assert.throws(() => record(dir, w.snapshot(T0)), /not after/);
+  const first = w.snapshot(T0 + H2);
+  record(dir, first);
+  const before = listFiles(dir);
+  assert.deepEqual(record(dir, w.snapshot(T0)), {
+    recorded: false,
+    older: true,
+    sha256: w.snapshot(T0).manifest.sha256,
+    buildAt: new Date(T0).toISOString(),
+  });
+  record(dir, w.step(T0 + 30 * H2)); // another day
+  assert.equal(record(dir, first).recorded, false); // the site went back to a build already recorded
+  assert.equal(listFiles(dir).length > before.length, true);
 });
 
 test('bytes that do not match the manifest are refused', () => {

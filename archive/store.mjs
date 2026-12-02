@@ -252,16 +252,18 @@ function dropUnused(files, refs) {
 
 /**
  * Record one snapshot. bytes must already match manifest.sha256.
- * Returns {recorded:false} when the snapshot is recorded already.
+ * Returns {recorded:false} when the snapshot is recorded already, and
+ * {recorded:false, older:true} when it was built before the newest point.
  */
 export function record(dir, {manifest, bytes, recordedAt = new Date().toISOString(), via = null}, options = {}) {
   const opt = {...DEFAULTS, ...options};
   if (sha256(bytes) !== manifest.sha256) throw new Error('snapshot bytes do not match the manifest');
   const top = latest(dir);
-  if (top?.sha256 === manifest.sha256 || dayIndex(dir, manifest.buildAt).some(p => p.sha256 === manifest.sha256))
-    return {recorded: false, sha256: manifest.sha256, buildAt: manifest.buildAt};
+  if (pointBySha(dir, manifest.sha256)) return {recorded: false, sha256: manifest.sha256, buildAt: manifest.buildAt};
+  // The site went back to an older build it never showed while we recorded:
+  // points stay in buildAt order, so it is left out (and reported).
   if (top && Date.parse(manifest.buildAt) <= Date.parse(top.buildAt))
-    throw new Error(`manifest buildAt ${manifest.buildAt} is not after the newest recorded ${top.buildAt}`);
+    return {recorded: false, older: true, sha256: manifest.sha256, buildAt: manifest.buildAt};
 
   const when = stamp(manifest.buildAt);
   const pointPath = `points/${when.day}/${when.time}-${manifest.sha256.slice(0, 16)}.json`;

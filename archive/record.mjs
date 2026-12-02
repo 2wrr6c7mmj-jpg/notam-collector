@@ -55,7 +55,9 @@ described in the README of the main branch.
 const line = result.recorded
   ? `Recorded ${result.buildAt} (${result.sha256.slice(0, 16)}): ${result.newElements} new elements, ` +
     `${result.written} bytes written; reading this point takes ${result.readFiles} files, ${result.readBytes} bytes.`
-  : `Already recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}). Nothing written.`;
+  : result.older
+    ? `Not recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}) is older than the newest point. Nothing written.`
+    : `Already recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}). Nothing written.`;
 console.log(line);
 append(values.summary, line + '\n');
 append(values.output, `recorded=${result.recorded}\nsha256=${result.sha256}\nbuild_at=${result.buildAt}\n`);
