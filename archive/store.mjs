@@ -1,24 +1,25 @@
 // Record published snapshots into an append-only directory tree (the
 // `archive` branch) and read them back.
 //
-//   v1/latest.json                          newest point (rewritten each record)
-//   v1/index/YYYY/MM/DD.json                points built that UTC day
-//   v1/points/YYYY/MM/DD/HHMMSSZ-<sha16>.json   one point = one snapshot
-//   v1/entries/YYYY/MM/DD/HHMMSSZ-t<tier>-<sha16>.ndjson.gz   element texts
+//   v1/latest.json                               newest point (rewritten each record)
+//   v1/index/YYYY/MM/DD.json                     points built that UTC day
+//   v1/points/YYYY/MM/DD/HHMMSSZ-<sha16>.json    one point = one snapshot
+//   v1/entries/YYYY/MM/DD/HHMMSSZ-{new,merged,base-<group>}-<hash16>.ndjson.gz
 //
 // Only the first two kinds are rewritten; point and entry files are written
 // once and never changed. A point lists every entry file it needs, so reading
-// one snapshot takes its point file plus those entry files.
+// one snapshot takes its point file (and the day's full point its changes
+// are based on, if any) plus those entry files.
 //
-// Each element (a notice, a source status, the frame around them) is stored
+// Each element (a notice, a source listing, the frame around them) is stored
 // once by content. An element that changed since the previous point is
-// stored as a patch against its previous full version when that is much
-// smaller. Each point that has anything new adds one "new" file. When a
-// point would need more than MAX_FILES of those, the ones with the fewest
-// used bytes (mostly expired notices) are merged into one "merged" file
-// holding only the lines still used. When unused bytes outweigh used ones,
-// everything is written into fresh base files (one per group). This keeps
-// both the files needed per point and the bytes added per year small.
+// stored as a patch against its previous version when that is shorter, in
+// chains of at most MAX_CHAIN. Each point that has anything new adds one
+// "new" file. When a point would need more than MAX_FILES of those, the ones
+// with the fewest used bytes (mostly expired notices) are merged into one
+// "merged" file holding only the lines still used. When unused bytes
+// outweigh used ones, everything is written into fresh base files (one per
+// group). This keeps both the files per point and the bytes per year small.
 import {createHash} from 'node:crypto';
 import {gzipSync, gunzipSync} from 'node:zlib';
 import fs from 'node:fs';
