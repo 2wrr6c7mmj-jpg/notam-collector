@@ -71,7 +71,7 @@ function activity(text:string){
  const unique=[...new Map(periods.map(p=>[`${p.start}/${p.end}`,p])).values()].sort((a,b)=>a.start-b.start);
  return {periods:unique,timeUncertain:uncertain||!unique.length};
 }
-function simpleRing(points:[number,number][]){
+export function simpleRing(points:[number,number][]){
  const same=(a:number[],b:number[])=>a[0]===b[0]&&a[1]===b[1];
  const ring=points.length>1&&same(points[0],points[points.length-1])?points.slice(0,-1):points;
  if(ring.length<3||ring.length>512||new Set(ring.map(p=>p.join(','))).size!==ring.length)return false;
@@ -199,22 +199,43 @@ function withoutDiagnostic(record:NavareaRecord):NavareaRecord{
  if(!Object.hasOwn(record.status,'navareaDiagnostic'))return record;
  const status={...record.status};delete status.navareaDiagnostic;return {...record,status};
 }
+const capacityDiagnostic=(at:number):NavareaDiagnostic=>({schemaVersion:1,attemptedAt:at,code:'CAPACITY_DEFERRED',phase:'capacity',requestKind:'listing',httpStatus:null});
 function cappedResult(previous:NavareaRecord,next:NavareaRecord):NavareaRecord{
  // Optional telemetry cannot displace newly collected facts or stored originals.
  if(bytesOf(next)>NAVAREA_MAX_RECORD_BYTES-METADATA_HEADROOM)next=withoutDiagnostic(next);
  if(bytesOf(next)<=NAVAREA_MAX_RECORD_BYTES-METADATA_HEADROOM)return next;
- const fallback={...previous,navareaBackoff:next.navareaBackoff??previous.navareaBackoff,navareaCapacityDeferred:true,status:{...previous.status,checkedAt:next.status.checkedAt,state:'partial' as const,detail:'NAVAREA総保存量1,800,000バイト上限。既存原文・履歴を削除せず新規取込を保留。'}};
- return bytesOf(fallback)<=NAVAREA_MAX_RECORD_BYTES?fallback:previous;
+ // The reason shown is the hold itself, never an older failure diagnostic.
+ const fallback={...previous,navareaBackoff:next.navareaBackoff??previous.navareaBackoff,navareaCapacityDeferred:true,status:{...withoutDiagnostic(previous).status,navareaDiagnostic:capacityDiagnostic(next.status.checkedAt??0),checkedAt:next.status.checkedAt,state:'partial' as const,detail:'NAVAREA総保存量1,800,000バイト上限。既存原文・履歴を削除せず新規取込を保留。'}};
+ if(bytesOf(fallback)<=NAVAREA_MAX_RECORD_BYTES)return fallback;
+ const bare={...fallback,status:withoutDiagnostic(fallback).status};
+ return bytesOf(bare)<=NAVAREA_MAX_RECORD_BYTES?bare:previous;
 }
+/**
+ * A publisher's listing page is a fetch cache, not an original: each warning's
+ * text and its earlier versions are kept as notices. Earlier versions of the
+ * listing page (about 280 KB each for NAVAREA IX) are therefore not kept.
+ */
+export function withoutListingVersions(record:NavareaRecord,source:NavSource):NavareaRecord{
+ const versions=record.navareaCacheVersions;if(!versions)return record;
+ const kept=Object.fromEntries(Object.entries(versions).filter(([key])=>key.slice(0,key.indexOf('|'))!==source.url));
+ return Object.keys(kept).length===Object.keys(versions).length?record:{...record,navareaCacheVersions:kept};
+}
+/** A refusal (401/403 or an access page) is retried once a day, or later if the publisher asks. */
+export function navareaRefusalRetryAt(retryAfter:string|null,now:number){return Math.max(now+DAY,navareaRetryAfter(retryAfter,now));}
 /** Outer dispatcher owns admission and budget.finish(), including early/error returns. */
-export async function collectNavareaSource(source:NavSource,previous:NavareaRecord,options:{budget:NavRequestBudget;fetcher:typeof fetch;enabled?:boolean;now?:number;maxDetails?:number}):Promise<NavareaRecord>{
+export async function collectNavareaSource(source:NavSource,saved:NavareaRecord,options:{budget:NavRequestBudget;fetcher:typeof fetch;enabled?:boolean;now?:number;maxDetails?:number}):Promise<NavareaRecord>{
  const now=options.now??Date.now(),budget=options.budget,region=REGIONS[source.id];
- const preserve=(state:'partial'|'error',detail:string)=>cappedResult(previous,{...previous,status:{...previous.status,checkedAt:now,state,detail}});
+ // Saved listing-page versions are dropped here, so this collection already writes the smaller record.
+ const previous=withoutListingVersions(saved,source);
+ const waiting=!!previous.navareaBackoff&&previous.navareaBackoff.nextAllowedAt>now;
+ // A past failure's diagnostic is shown only while it is still the reason for waiting.
+ const preserve=(state:'partial'|'error',detail:string)=>cappedResult(previous,{...previous,status:{...(waiting?previous:withoutDiagnostic(previous)).status,checkedAt:now,state,detail}});
  if(!options.enabled||!region||!budget||!options.fetcher||source.url!==navareaSources.find(s=>s.id===source.id)?.url)return preserve('partial','NAVAREA取得は既定で無効。共通予算と公開境界の確認待ち。');
- if(bytesOf(withoutDiagnostic(previous))>=NAVAREA_MAX_RECORD_BYTES-METADATA_HEADROOM)return cappedResult(previous,{...previous,navareaCapacityDeferred:true,status:{...previous.status,checkedAt:now,state:'partial',navareaDiagnostic:{schemaVersion:1,attemptedAt:now,code:'CAPACITY_DEFERRED',phase:'capacity',requestKind:'listing',httpStatus:null},detail:'既存原文を保持し、総保存量上限で新規取込を保留。'}});
- if(previous.navareaBackoff&&(previous.navareaBackoff.blocked||previous.navareaBackoff.nextAllowedAt>now))return preserve('partial','NAVAREA配信元の停止・待機条件を保持。自動再試行は行いません。');
+ if(bytesOf(withoutDiagnostic(previous))>=NAVAREA_MAX_RECORD_BYTES-METADATA_HEADROOM)return cappedResult(previous,{...previous,navareaCapacityDeferred:true,status:{...previous.status,checkedAt:now,state:'partial',navareaDiagnostic:capacityDiagnostic(now),detail:'既存原文を保持し、総保存量上限で新規取込を保留。'}});
+ // A refusal is not permanent: wait until the recorded time (a day after a 403), then try once more.
+ if(waiting)return preserve('partial',`NAVAREA配信元の待機中。次回は${new Date(previous.navareaBackoff!.nextAllowedAt).toISOString().slice(0,16).replace('T',' ')} UTC以降。保存原文を保持。`);
  if(previous.items.some(n=>!('navareaEvidence' in n)))return preserve('error','既存NAVAREA形式未確認。原文を保持。');
- const cache={...previous.navareaCache},cacheVersions={...previous.navareaCacheVersions},versions={...previous.navareaVersions};
+ const cache={...previous.navareaCache},cacheVersions={...previous.navareaCacheVersions},versions={...previous.navareaVersions},listingUrls=new Set<string>([source.url]);
  const items=previous.items as NavareaNotice[],incoming:NavareaNotice[]=[],deadline=Date.now()+25000;
  let pages=0,newBodies=0,failed=0,errorMessage='',backoff:NavareaRecord['navareaBackoff'];let pending=[...(previous.navareaPending||[])],retryUrls=[...(previous.navareaRetry||[])],deferred=[...(previous.navareaDeferred||[])],pendingRows=[...(previous.navareaPendingRows||[])];const listed=new Set<string>();let validIndex=false;
  let phase:NavareaDiagnosticPhase='request-url',requestKind:'listing'|'body'='listing',httpStatus:number|null=null,requestsStarted=0,diagnostic:NavareaDiagnostic|undefined;
@@ -246,24 +267,25 @@ export async function collectNavareaSource(source:NavSource,previous:NavareaReco
     pages++;return {body:cached.body,next:cached,changed:false,url};
    }
    if(!response.ok){
-    phase='http';await response.body?.cancel();if([401,403,429,503].includes(response.status))throw new SourceStop({nextAllowedAt:navareaRetryAfter(response.headers.get('retry-after'),now),status:response.status,blocked:response.status===401||response.status===403,reason:'http'},`NAVAREA HTTP ${response.status}`);
+    phase='http';await response.body?.cancel();if([401,403,429,503].includes(response.status)){const refused=response.status===401||response.status===403;throw new SourceStop({nextAllowedAt:refused?navareaRefusalRetryAt(response.headers.get('retry-after'),now):navareaRetryAfter(response.headers.get('retry-after'),now),status:response.status,blocked:refused,reason:'http'},`NAVAREA HTTP ${response.status}`);}
     throw new Error(`NAVAREA HTTP ${response.status}`);
    }
    phase='body-limit';if(Number(response.headers.get('content-length'))>cap){await response.body?.cancel();throw new Error('NAVAREA declared body exceeds reserved bytes');}
    phase='body-read';const reader=response.body?.getReader();let count=0;const chunks:Uint8Array[]=[];
    if(reader)while(true){const part=await reader.read();if(part.done)break;count+=part.value.byteLength;if(count>cap){phase='body-limit';await reader.cancel();throw new Error('NAVAREA body exceeds reserved bytes');}chunks.push(part.value);}
    const bytes=new Uint8Array(count);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
-   const body=new TextDecoder().decode(bytes);phase='access-check';if(/ACCESS DENIED|<title[^>]*>\s*(?:Just a moment|Forbidden)/i.test(body))throw new SourceStop({nextAllowedAt:now+TWO_HOURS,status:response.status,blocked:true,reason:'access'},'NAVAREA access restriction');
+   const body=new TextDecoder().decode(bytes);phase='access-check';if(/ACCESS DENIED|<title[^>]*>\s*(?:Just a moment|Forbidden)/i.test(body))throw new SourceStop({nextAllowedAt:navareaRefusalRetryAt(null,now),status:response.status,blocked:true,reason:'access'},'NAVAREA access restriction');
    phase='cache-hash';pages++;const next:NavareaCachedResource={body,requestUrl:url,bodyHash:await exactHash(body),parserVersion:PARSER_VERSION,etag:response.headers.get('etag')||undefined,lastModified:response.headers.get('last-modified')||undefined,fetchedAt:now};return {body,next,changed:true,url};
   }phase='redirect';throw new Error('NAVAREA redirect limit');
  }
  async function commitResource(url:string,next:NavareaCachedResource){
-  const old=cache[url];if(old&&old.body!==next.body){const key=url+'|'+(old.bodyHash||await exactHash(old.body))+'|v'+(old.parserVersion||0);if(!cacheVersions[key])cacheVersions[key]=old;}
+  // Listing pages keep no earlier versions (see withoutListingVersions).
+  const old=cache[url];if(old&&old.body!==next.body&&url!==source.url&&!listingUrls.has(url)){const key=url+'|'+(old.bodyHash||await exactHash(old.body))+'|v'+(old.parserVersion||0);if(!cacheVersions[key])cacheVersions[key]=old;}
   cache[url]=next;
  }
  function archiveOld(n:NavareaNotice){const old=items.find(x=>x.id===n.id);if(old&&(old.navareaEvidence.contentVersion!==n.navareaEvidence.contentVersion||old.navareaEvidence.parserVersion!==PARSER_VERSION)){const key=old.id+'|'+old.navareaEvidence.contentVersion+'|v'+old.navareaEvidence.parserVersion;if(!versions[key])versions[key]=old;}}
  try{
-  const listing=await get(source.url,'listing',region==='IX'?384*1024:region==='XIV'?128*1024:64*1024);
+  const listing=await get(source.url,'listing',region==='IX'?384*1024:region==='XIV'?128*1024:64*1024);listingUrls.add(listing.url);
   if(region==='IX'){
    phase='listing-parse';const rows=navareaIxIndex(listing.body,source);for(const row of rows)listed.add(row.id);
    const prior=new Map(items.map(n=>[n.id,n])),cutoff=navareaHistoryCutoff(now);
