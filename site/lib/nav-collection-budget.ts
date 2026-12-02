@@ -78,10 +78,11 @@ export async function admitMaritimeCollection(db:D1Database,sourceId:string,grou
  return {admitted:true,budget:{bodyRequests:group==='chinaCentral'?46:16,reserve,finish}};
 }
 
-// HYDROPAC has its own allowance of two listing requests per two hours, kept
+// HYDROPAC has its own allowance of three listing requests per two hours (two
+// addresses and one retry after a transient network failure), kept
 // in a separate row: it neither shares the NAVAREA envelope nor adds a group
 // to the shared budget row (an older release would refuse such a row).
-export const HYDROPAC_REQUESTS=2;
+export const HYDROPAC_REQUESTS=3;
 const HYDROPAC_ADMISSION_KEY='nav-new-collection:hydropac:v1';
 export async function admitHydropacCollection(db:D1Database,now=Date.now(),maxBytes=512*1024):Promise<{admitted:false;nextAllowedAt:number}|{admitted:true;budget:NavRequestBudget}> {
  const interval=NAV_COLLECTION_WINDOW_MS;

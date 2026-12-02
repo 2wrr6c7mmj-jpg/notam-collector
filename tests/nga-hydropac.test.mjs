@@ -7,7 +7,7 @@ import {D1Shim} from '../runtime/d1.mjs';
 import {
   HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL, hydropacSource, isHydropacUrl, isHydropacWarningUrl,
   splitHydropacList, parseHydropacList, hydropacSchedule, hydropacCancellations, hydropacGeometry,
-  collectHydropacSource, projectHydropacPublicRecord, hydropacPurpose, hydropacCollectionEnabled,
+  collectHydropacSource, projectHydropacPublicRecord, hydropacPurpose, hydropacCollectionEnabled, isTransientFetchError, HYDROPAC_RETRY_MS,
 } from '../site/lib/nga-hydropac.ts';
 import {admitHydropacCollection} from '../site/lib/nav-collection-budget.ts';
 import {getNavSources, MARITIME_SOURCE_PROFILE} from '../site/lib/nav-sources.ts';
@@ -270,11 +270,12 @@ test('caution advice is not a military exercise; coordinates do not cut the word
   assert.ok(pub.items.every(n => !/確認してください/.test(n.text + n.warnings.join(''))));
 });
 
-test('HYDROPAC has its own two-request allowance per two hours', async () => {
+test('HYDROPAC has its own three-request allowance per two hours', async () => {
   const db = freshDb();
   const first = await admitHydropacCollection(db, NOW);
   assert.equal(first.admitted, true);
   assert.equal(await first.budget.reserve('listing', 1024), 1024);
+  await first.budget.reserve('listing', 1024);
   await first.budget.reserve('listing', 1024);
   await assert.rejects(first.budget.reserve('listing', 1024), /allowance/);
   await assert.rejects((await admitHydropacCollection(freshDb(), NOW)).budget.reserve('body', 1024), /allowance/);
@@ -314,4 +315,63 @@ test('stopping HYDROPAC keeps the profile, makes no request and empties the sour
   assert.deepEqual(row.collection.entries, []);
   assert.equal(row.collection.listingScopeComplete, true);
   assert.equal(payload.items.filter(n => n.sourceId === 'nga-hydropac').length, 0);
+});
+
+const netError = code => Object.assign(new TypeError('fetch failed'), {cause: Object.assign(new Error('getaddrinfo ' + code), {code})});
+async function attempt(answers) {
+  const calls = [], pauses = [], b = budget();
+  const fresh = {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}};
+  const record = await collectHydropacSource(hydropacSource, fresh, {
+    fetcher: async url => { calls.push(url === HYDROPAC_PRIMARY_URL ? 'primary' : 'fallback'); const a = answers.shift(); if (a instanceof Error) throw a; return a(); },
+    budget: b, now: NOW, pause: async ms => { pauses.push(ms); },
+  });
+  return {record, calls, pauses, reserved: b.used()};
+}
+
+test('transient network failures are retried once after a pause; three requests at most', async () => {
+  assert.equal(isTransientFetchError(netError('EAI_AGAIN')), true);
+  assert.equal(isTransientFetchError(netError('ECONNRESET')), true);
+  assert.equal(isTransientFetchError(netError('ETIMEDOUT')), true);
+  assert.equal(isTransientFetchError(Object.assign(new Error('timeout'), {name: 'TimeoutError'})), true);
+  assert.equal(isTransientFetchError(new TypeError('fetch failed')), false);
+  assert.equal(isTransientFetchError(netError('ENOTFOUND')), false);
+
+  // Maintenance page on the primary, a DNS hiccup on the fallback: wait, then the fallback again.
+  let r = await attempt([() => text('<html>down</html>', 503, 'text/html'), netError('EAI_AGAIN'), () => text(LIST)]);
+  assert.deepEqual(r.calls, ['primary', 'fallback', 'fallback']);
+  assert.deepEqual(r.pauses, [HYDROPAC_RETRY_MS]);
+  assert.equal(HYDROPAC_RETRY_MS, 15000);
+  assert.equal(r.record.status.state, 'ok');
+  assert.equal(r.record.hydropac.url, HYDROPAC_FALLBACK_URL);
+
+  // A transient failure on the primary retries the primary first.
+  r = await attempt([netError('ECONNRESET'), () => text(LIST)]);
+  assert.deepEqual(r.calls, ['primary', 'primary']);
+  assert.equal(r.record.hydropac.url, HYDROPAC_PRIMARY_URL);
+
+  // Failures that persist stop at three requests and keep the previous record.
+  r = await attempt([netError('EAI_AGAIN'), netError('EAI_AGAIN'), netError('EAI_AGAIN'), netError('EAI_AGAIN')]);
+  assert.deepEqual(r.calls, ['primary', 'primary', 'fallback']);
+  assert.equal(r.reserved, 3);
+  assert.deepEqual(r.pauses, [HYDROPAC_RETRY_MS]);
+  assert.equal(r.record.status.state, 'error');
+  assert.match(r.record.status.detail, /一時失敗/);
+
+  // A timeout counts as transient.
+  r = await attempt([Object.assign(new Error('aborted'), {name: 'TimeoutError'}), () => text(LIST)]);
+  assert.deepEqual(r.calls, ['primary', 'primary']);
+});
+
+test('HTTP answers and maintenance pages are not retried', async () => {
+  let r = await attempt([() => text('', 404), () => text('<html>down</html>', 503, 'text/html')]);
+  assert.deepEqual(r.calls, ['primary', 'fallback']);
+  assert.deepEqual(r.pauses, []);
+  assert.equal(r.record.status.state, 'error');
+  r = await attempt([() => text('', 403), () => text('<!DOCTYPE html><html><body>maintenance</body></html>')]);
+  assert.deepEqual(r.calls, ['primary', 'fallback']);
+  assert.deepEqual(r.pauses, []);
+  // A non-transient transport failure is not retried either.
+  r = await attempt([new TypeError('fetch failed'), () => text(LIST)]);
+  assert.deepEqual(r.calls, ['primary', 'fallback']);
+  assert.deepEqual(r.pauses, []);
 });
