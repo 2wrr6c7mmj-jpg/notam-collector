@@ -1,0 +1,219 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {gunzipSync} from 'node:zlib';
+import {BASE_TIER, ROOT, dayIndex, latest, pointAt, pointBySha, rebuild, record} from '../archive/store.mjs';
+import {applyPatch, decodeRefs, diff, encodeRefs} from '../archive/format.mjs';
+
+const sha256 = b => createHash('sha256').update(b).digest('hex');
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'archive-test-'));
+
+// A small stand-in for the published snapshot: the same top-level shape,
+// with seeded pseudo-random notices that come, change and go.
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+}
+function world(seed = 1) {
+  const r = rng(seed);
+  let next = 0;
+  const notice = kind => ({
+    id: `${kind}${next++}/26`,
+    text: `${kind} NOTICE ${'本文'.repeat(1 + Math.floor(r() * 20))} ${r().toString(36)}`,
+    start: Math.floor(r() * 1e12),
+    shapes: [
+      {
+        kind: 'polygon',
+        points: [
+          [r(), r()],
+          [r(), r()],
+          [r(), r()],
+        ],
+      },
+    ],
+    detail: {summary: 'x'.repeat(Math.floor(r() * 50)), periods: [1, 2, 3]},
+  });
+  const state = {
+    av: Array.from({length: 40}, () => notice('A')),
+    mar: Array.from({length: 60}, () => notice('M')),
+    msil: Array.from({length: 30}, () => ({identity: `ms-${next++}`, geometries: [[r(), r()]], text: 'm'})),
+    sources: Array.from({length: 5}, (_, i) => ({id: `src${i}`, checkedAt: 0, count: 0})),
+  };
+  return {
+    step(t) {
+      // new, gone, changed, reordered, and volatile source times
+      for (let i = 0; i < 3; i++) state.av.push(notice('A'));
+      state.av.splice(Math.floor(r() * state.av.length), 3);
+      const c = state.av[Math.floor(r() * state.av.length)];
+      Object.assign(c, {detail: {...c.detail, summary: c.detail.summary + '!'}});
+      if (r() < 0.5) state.mar.push(notice('M'));
+      if (r() < 0.3) state.mar.splice(Math.floor(r() * state.mar.length), 1);
+      const m = state.msil[Math.floor(r() * state.msil.length)];
+      m.geometries = [...m.geometries, [r(), r()]];
+      if (r() < 0.3) state.msil.reverse();
+      state.sources.forEach(s => ((s.checkedAt = t), (s.count += 1)));
+      return this.snapshot(t);
+    },
+    snapshot(t) {
+      const buildAt = new Date(t).toISOString();
+      const text = JSON.stringify({
+        schemaVersion: 1,
+        buildAt,
+        aviation: {items: state.av, statuses: state.sources.map(s => ({code: s.id, fetchedAt: t})), fetchedAt: t},
+        maritime: {
+          items: state.mar,
+          sources: state.sources,
+          integration: {items: state.msil.map(m => ({$msil: true, id: m.identity})), merges: []},
+        },
+        msil: {items: state.msil, acquisition: {startedAt: buildAt, receipts: [{layer: 1, count: state.msil.length}]}},
+      });
+      const bytes = Buffer.from(text);
+      const hash = sha256(bytes);
+      return {manifest: {sha256: hash, buildAt, file: `snapshot-${hash.slice(0, 16)}.json`}, bytes};
+    },
+  };
+}
+
+const T0 = Date.parse('2026-12-01T21:16:00Z');
+const H2 = 2 * 3600 * 1000;
+const listFiles = dir =>
+  fs
+    .readdirSync(dir, {recursive: true})
+    .filter(f => fs.statSync(path.join(dir, f)).isFile())
+    .sort();
+
+test('every recorded point rebuilds byte for byte, also after many later points', () => {
+  const dir = tmp();
+  const w = world(7);
+  const shas = [];
+  const frozen = new Map(); // point and entry files must never change once written
+  for (let i = 0; i < 40; i++) {
+    const snap = i === 0 ? w.snapshot(T0) : w.step(T0 + i * H2);
+    const result = record(dir, snap, {maxFiles: 4, deadRatio: 0.5});
+    assert.equal(result.recorded, true);
+    shas.push(snap.manifest.sha256);
+    for (const f of listFiles(path.join(dir, ROOT))) {
+      if (!/^(points|entries)\//.test(f)) continue;
+      const bytes = fs.readFileSync(path.join(dir, ROOT, f));
+      if (frozen.has(f)) assert.equal(sha256(bytes), frozen.get(f), `${f} was rewritten`);
+      else frozen.set(f, sha256(bytes));
+    }
+  }
+  const points = shas.map(sha => pointBySha(dir, sha));
+  points.forEach((p, i) => {
+    const {bytes} = rebuild(dir, p.point);
+    assert.equal(sha256(bytes), shas[i]);
+  });
+  // Merges and base rewrites happened, and the read set stayed small.
+  const lists = points.map(p => JSON.parse(fs.readFileSync(path.join(dir, ROOT, p.point))).files);
+  assert.ok(
+    lists.every(l => l.filter(f => f.tier !== BASE_TIER).length <= 4),
+    'at most maxFiles other files',
+  );
+  const kinds = points.map(p => JSON.parse(fs.readFileSync(path.join(dir, ROOT, p.point))));
+  assert.ok(kinds.some(p => p.delta) && kinds.some(p => p.pools), 'full points and delta points');
+  for (const p of kinds.filter(p => p.delta)) {
+    const from = JSON.parse(fs.readFileSync(path.join(dir, ROOT, p.delta.from)));
+    assert.ok(from.pools && from.buildAt.slice(0, 10) === p.buildAt.slice(0, 10), 'delta from a full point of the day');
+  }
+  const entryNames = new Set(listFiles(path.join(dir, ROOT, 'entries')));
+  assert.ok(
+    [...entryNames].some(f => /-merged-/.test(f)),
+    'files were merged',
+  );
+  assert.ok(
+    [...entryNames].some(f => /base-aviation/.test(f) && !f.startsWith('2026/12/01/2116')),
+    'base files were rewritten',
+  );
+  // Small changes are stored as patches.
+  const lines = [...entryNames].flatMap(f =>
+    gunzipSync(fs.readFileSync(path.join(dir, ROOT, 'entries', f)))
+      .toString()
+      .split('\n'),
+  );
+  assert.ok(lines.some(l => l.startsWith('~')));
+});
+
+test('a snapshot already recorded writes nothing', () => {
+  const dir = tmp();
+  const w = world(3);
+  const snap = w.snapshot(T0);
+  assert.equal(record(dir, snap).recorded, true);
+  const before = listFiles(dir).map(f => [f, sha256(fs.readFileSync(path.join(dir, f)))]);
+  const again = record(dir, snap);
+  assert.equal(again.recorded, false);
+  assert.deepEqual(
+    listFiles(dir).map(f => [f, sha256(fs.readFileSync(path.join(dir, f)))]),
+    before,
+  );
+});
+
+test('a snapshot older than the newest point is refused', () => {
+  const dir = tmp();
+  const w = world(4);
+  record(dir, w.snapshot(T0 + H2));
+  assert.throws(() => record(dir, w.snapshot(T0)), /not after/);
+});
+
+test('bytes that do not match the manifest are refused', () => {
+  const dir = tmp();
+  const snap = world(5).snapshot(T0);
+  assert.throws(() => record(dir, {...snap, bytes: Buffer.concat([snap.bytes, Buffer.from(' ')])}), /do not match/);
+});
+
+test('a snapshot in another form is kept whole, and recording carries on after it', () => {
+  const dir = tmp();
+  const w = world(6);
+  record(dir, w.snapshot(T0));
+  const odd = Buffer.from('{\n  "schemaVersion": 1,\n  "buildAt": "2026-12-01T23:16:00.000Z"\n}\n');
+  const oddManifest = {sha256: sha256(odd), buildAt: '2026-12-01T23:16:00.000Z', file: 'x'};
+  assert.equal(record(dir, {manifest: oddManifest, bytes: odd}).recorded, true);
+  assert.deepEqual(rebuild(dir, latest(dir).point).bytes, odd);
+  const after = w.step(T0 + 2 * H2);
+  record(dir, after);
+  assert.equal(sha256(rebuild(dir, latest(dir).point).bytes), after.manifest.sha256);
+});
+
+test('points are found by time and by hash', () => {
+  const dir = tmp();
+  const w = world(8);
+  const a = w.snapshot(T0),
+    b = w.step(T0 + H2),
+    c = w.step(T0 + 2 * H2);
+  for (const s of [a, b, c]) record(dir, s);
+  assert.equal(pointAt(dir, new Date(T0 + H2 + 60_000).toISOString()).sha256, b.manifest.sha256);
+  assert.equal(pointAt(dir, new Date(T0 - 1).toISOString()), null);
+  assert.equal(pointBySha(dir, a.manifest.sha256).buildAt, a.manifest.buildAt);
+  assert.equal(dayIndex(dir, a.manifest.buildAt).length, 2); // 21:16 and 23:16 on 1 December
+});
+
+test('patches and refs round-trip', () => {
+  const a = {k: 1, list: [1, 2, {x: 1}], o: {y: 'long text '.repeat(10), z: 2}, gone: true};
+  const b = {list: [1, 3, {x: 2}], k: 1, o: {y: 'long text '.repeat(10), z: 3}, added: null};
+  const p = JSON.parse(JSON.stringify(diff(a, b)));
+  assert.equal(JSON.stringify(applyPatch(a, p)), JSON.stringify(b));
+  for (const [x, y] of [
+    [[1], [1, 2]],
+    [
+      [1, 2, 3],
+      [1, 3],
+    ],
+    [[], [{q: 1}]],
+    [
+      [1, 2],
+      [3, 4, 5],
+    ],
+  ]) {
+    const q = JSON.parse(JSON.stringify(diff(x, y)));
+    assert.deepEqual(applyPatch(x, q), y);
+  }
+  assert.equal(diff(1, 2), null);
+  assert.equal(diff([1], {a: 1}), null);
+  const refs = [0, 5, 0, 6, 0, 7, 1, 0, 0, 2, 2, 9, 2, 10];
+  const runs = encodeRefs(refs);
+  assert.deepEqual(runs, [0, 5, 3, 1, 0, 1, 0, -6, 1, 2, 9, 2]);
+  assert.deepEqual(decodeRefs(runs), refs);
+});

@@ -39,6 +39,31 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 | 添付と本文 | 実行中の一時ディレクトリだけに置き、保存も公開もしません（担当者の氏名・電話番号が入るため）。収集本体（`site/lib/nav-tw-fisheries.ts`）は通報のページだけを読み、添付は取得しません |
 | 失敗したとき | 収集の公開は止めず、台帳は前回のまま出します。取得できなかった通報は次回もう一度試します |
 
+## 公開データの記録（`archive` ブランチ）
+
+NOTAM Watch が公開したスナップショットを、公開のたびに `archive` ブランチへ記録します（`.github/workflows/archive.yml`）。公開は奇数時（UTC）の13分ごろに始まるので、記録は奇数時41分に動き、遅れや抜けに備えて偶数時7分にも動きます。公開中の `manifest.json` が指すスナップショット（gzip、または分割）を読み、manifest の `sha256` と一致したものだけを記録します。記録済みなら何も書きません。コミットは足すだけで、書き換えません。
+
+| パス | 中身 |
+| --- | --- |
+| `v1/points/YYYY/MM/DD/HHMMSSZ-<sha16>.json` | 1時点（1回の公開）。`sha256`・`buildAt`・組み立てに要る要素ファイルの一覧・要素の並び |
+| `v1/entries/YYYY/MM/DD/…ndjson.gz` | 要素の本文。gzip、1行に1要素。一度書いたら変えない |
+| `v1/index/YYYY/MM/DD.json` | その日（UTC、`buildAt` の日）の時点の一覧 |
+| `v1/latest.json` | 最新の時点 |
+
+- 通報などの大きな配列（`aviation.items`・`maritime.items`・`maritime.integration.items`・`msil.items`・`maritime.sources` など）の要素は、中身が同じなら1回だけ保存します。前の時点から少し変わった要素は、前の版からの差分（`~` で始まる行）で保存します。配列の外側（枠）も1つの要素として扱います。
+- 要素ファイルは段に分けます。時点ごとに新しい要素だけの小さいファイル（`t0`）を足し、同じ段が4つたまると、まだ使う行だけを1つ上の段にまとめます。航空・海上・海しる・その他の群ごとに土台（`base-*`）があり、使われない行が使う行より多くなった群は、土台を書き直します。
+- 1時点の組み立てに要るのは、時点のファイルと、そこに並ぶ要素ファイルだけです（数個〜十数個、合わせて約5〜9 MB）。
+
+組み立て直しは `archive/rebuild.mjs` で行います。結果の SHA-256 がその時点の `sha256` と一致しなければ止まります。
+
+```sh
+git fetch origin archive && git worktree add ../archive origin/archive
+node archive/rebuild.mjs --dir ../archive --at 2026-12-02T15:00:00+09:00 --out snapshot.json
+node archive/rebuild.mjs --dir ../archive --all --check
+```
+
+`--at` はその時刻に表示されていた時点（その時刻以前で最新の `buildAt`）を選びます。
+
 ## 安全性
 
 - 認証情報はGitHub Secretsだけに置き、コード・ログ・出力には含めません。

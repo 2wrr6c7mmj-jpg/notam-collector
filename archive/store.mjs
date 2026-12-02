@@ -1,0 +1,443 @@
+// Record published snapshots into an append-only directory tree (the
+// `archive` branch) and read them back.
+//
+//   v1/latest.json                          newest point (rewritten each record)
+//   v1/index/YYYY/MM/DD.json                points built that UTC day
+//   v1/points/YYYY/MM/DD/HHMMSSZ-<sha16>.json   one point = one snapshot
+//   v1/entries/YYYY/MM/DD/HHMMSSZ-t<tier>-<sha16>.ndjson.gz   element texts
+//
+// Only the first two kinds are rewritten; point and entry files are written
+// once and never changed. A point lists every entry file it needs, so reading
+// one snapshot takes its point file plus those entry files.
+//
+// Each element (a notice, a source status, the frame around them) is stored
+// once by content. An element that changed since the previous point is
+// stored as a patch against its previous full version when that is much
+// smaller. Each point that has anything new adds one "new" file. When a
+// point would need more than MAX_FILES of those, the ones with the fewest
+// used bytes (mostly expired notices) are merged into one "merged" file
+// holding only the lines still used. When unused bytes outweigh used ones,
+// everything is written into fresh base files (one per group). This keeps
+// both the files needed per point and the bytes added per year small.
+import {createHash} from 'node:crypto';
+import {gzipSync, gunzipSync} from 'node:zlib';
+import fs from 'node:fs';
+import path from 'node:path';
+import {FORMAT, assemble, applyPatch, decompose, diff, diffRefs, encodeRefs, entryLines, pointRefs} from './format.mjs';
+
+export const POOLED_PATHS = [
+  'aviation.items',
+  'aviation.statuses',
+  'aviation.searched',
+  'maritime.items',
+  'maritime.sources',
+  'maritime.publicationSources',
+  'maritime.integration.items',
+  'maritime.integration.merges',
+  'msil.items',
+];
+export const ROOT = 'v1';
+export const BASE_TIER = 99;
+export const DEFAULTS = {maxFiles: 24, deadRatio: 1, patchRatio: 0.5};
+const FRAME_KEY = '$frame';
+
+const sha256 = data => createHash('sha256').update(data).digest('hex');
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+function writeFile(file, data) {
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file, data);
+}
+const stamp = iso => {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) throw new Error(`bad time ${iso}`);
+  const p = n => String(n).padStart(2, '0');
+  return {
+    day: `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())}`,
+    time: `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`,
+  };
+};
+
+/** Load one entry file listed by a point, checking its hash. */
+export function loadEntryFile(dir, file) {
+  const packed = fs.readFileSync(path.join(dir, ROOT, file.name));
+  if (sha256(packed) !== file.sha256) throw new Error(`${file.name}: sha256 does not match`);
+  const lines = entryLines(gunzipSync(packed).toString('utf8'));
+  if (file.lines !== undefined && lines.length !== file.lines)
+    throw new Error(`${file.name}: line count does not match`);
+  return {name: file.name, lines};
+}
+
+export function readPoint(dir, pointPath) {
+  return readJson(path.join(dir, ROOT, pointPath));
+}
+
+/** Rebuild the exact snapshot bytes of a point; throws unless the SHA-256 matches. */
+export function rebuild(dir, pointPath) {
+  const point = readPoint(dir, pointPath);
+  const files = point.files.map(file => loadEntryFile(dir, file));
+  const keyframe = point.delta ? readPoint(dir, point.delta.from) : null;
+  const bytes = Buffer.from(assemble(point, files, keyframe), 'utf8');
+  if (bytes.byteLength !== point.byteLength || sha256(bytes) !== point.sha256)
+    throw new Error(`${pointPath}: rebuilt snapshot does not match its sha256`);
+  return {point, bytes};
+}
+
+export function latest(dir) {
+  const file = path.join(dir, ROOT, 'latest.json');
+  return fs.existsSync(file) ? readJson(file) : null;
+}
+
+/** Points of the UTC day of `iso` (from the day index), oldest first. */
+export function dayIndex(dir, iso) {
+  const file = path.join(dir, ROOT, 'index', `${stamp(iso).day}.json`);
+  return fs.existsSync(file) ? readJson(file).points : [];
+}
+
+/** The point showing at time `iso`: the newest one built at or before it. */
+export function pointAt(dir, iso, maxDays = 62) {
+  const t = Date.parse(iso);
+  for (let back = 0; back <= maxDays; back++) {
+    const day = new Date(t - back * 86400000).toISOString();
+    const found = dayIndex(dir, day).filter(p => Date.parse(p.buildAt) <= t);
+    if (found.length) return found.at(-1);
+  }
+  return null;
+}
+
+export function pointBySha(dir, sha) {
+  const top = latest(dir);
+  if (top?.sha256 === sha) return top;
+  const index = path.join(dir, ROOT, 'index');
+  if (!fs.existsSync(index)) return null;
+  const days = fs
+    .readdirSync(index, {recursive: true})
+    .filter(f => f.endsWith('.json'))
+    .sort()
+    .reverse();
+  for (const day of days) {
+    const hit = readJson(path.join(index, day)).points.find(p => p.sha256 === sha);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Base files are split by group: aviation, maritime, MSIL, and the rest. */
+export function groupOf(poolPath) {
+  if (poolPath === null) return 'meta';
+  if (poolPath.startsWith('aviation.')) return 'aviation';
+  if (poolPath === 'maritime.items') return 'maritime';
+  if (poolPath === 'maritime.integration.items' || poolPath === 'msil.items') return 'msil';
+  return 'meta';
+}
+
+const elementKey = (poolPath, text, position) => {
+  try {
+    const o = JSON.parse(text);
+    const id = o && typeof o === 'object' ? (o.id ?? o.identity ?? o.sourceId ?? o.code ?? o.msilIdentity) : undefined;
+    if (typeof id === 'string' || typeof id === 'number') return `${poolPath}\n${id}`;
+  } catch {
+    /* fall through */
+  }
+  return `${poolPath}\n#${position}`;
+};
+
+const isPatch = line => line.startsWith('~');
+const patchOf = line => JSON.parse(line.slice(1));
+
+/** Element texts by (file, line), patches applied; cached by file name. */
+function texts() {
+  const cache = new Map();
+  const at = (files, fi, li) => {
+    const file = files[fi];
+    let memo = cache.get(file.name);
+    if (!memo) cache.set(file.name, (memo = new Map()));
+    if (memo.has(li)) return memo.get(li);
+    let t = file.lines[li];
+    if (t === undefined) throw new Error(`missing entry ${file.name}:${li}`);
+    if (isPatch(t)) {
+      const {f, l, p} = patchOf(t);
+      t = JSON.stringify(
+        applyPatch(
+          JSON.parse(
+            at(
+              files,
+              files.findIndex(x => x.name === f),
+              l,
+            ),
+          ),
+          p,
+        ),
+      );
+    }
+    memo.set(li, t);
+    return t;
+  };
+  return at;
+}
+
+/** Which lines of which files the refs use, counting the bases of used patches. */
+function usage(files, refs) {
+  const used = files.map(() => new Set());
+  const index = new Map(files.map((f, i) => [f.name, i]));
+  const mark = (fi, li) => {
+    if (used[fi].has(li)) return;
+    used[fi].add(li);
+    const line = files[fi].lines[li];
+    if (isPatch(line)) mark(index.get(patchOf(line).f), patchOf(line).l);
+  };
+  for (let i = 0; i < refs.length; i += 2) mark(refs[i], refs[i + 1]);
+  return used;
+}
+
+/**
+ * Move lines into one new file `target` (appended to files) and repoint refs.
+ * With `chosen` (a set of file indices): every ref into those files moves;
+ * a patch whose base is in a chosen file is written out in full, also when
+ * the patch itself is in a file that stays, so no patch names a merged file.
+ * With `want` (a set of ref positions, chosen = null): those refs move and
+ * every patch among them is written out in full (a new base file).
+ */
+function mergeFiles(files, refs, chosen, create, textAt, want = null) {
+  const index = new Map(files.map((f, i) => [f.name, i]));
+  const at = files.length;
+  const lines = [],
+    placed = new Map(),
+    next = refs.slice();
+  for (let i = 0; i < refs.length; i += 2) {
+    const fi = refs[i],
+      li = refs[i + 1];
+    const line = files[fi].lines[li];
+    const baseChosen = isPatch(line) && chosen?.has(index.get(patchOf(line).f));
+    if (want ? !want.has(i) : !chosen.has(fi) && !baseChosen) continue;
+    const key = `${fi}\n${li}`;
+    if (!placed.has(key)) {
+      lines.push(isPatch(line) && (want || baseChosen) ? textAt(files, fi, li) : line);
+      placed.set(key, lines.length - 1);
+    }
+    next[i] = at;
+    next[i + 1] = placed.get(key);
+  }
+  return {files: [...files, create(lines)], refs: next};
+}
+
+/** Drop files no ref uses; renumber refs. */
+function dropUnused(files, refs) {
+  const used = usage(files, refs);
+  const keep = files.map((_, i) => used[i].size > 0);
+  const renumber = [];
+  let n = 0;
+  keep.forEach((k, i) => (renumber[i] = k ? n++ : -1));
+  for (let i = 0; i < refs.length; i += 2) refs[i] = renumber[refs[i]];
+  return files.filter((_, i) => keep[i]);
+}
+
+/**
+ * Record one snapshot. bytes must already match manifest.sha256.
+ * Returns {recorded:false} when the snapshot is recorded already.
+ */
+export function record(dir, {manifest, bytes, recordedAt = new Date().toISOString(), via = null}, options = {}) {
+  const opt = {...DEFAULTS, ...options};
+  if (sha256(bytes) !== manifest.sha256) throw new Error('snapshot bytes do not match the manifest');
+  const top = latest(dir);
+  if (top?.sha256 === manifest.sha256 || dayIndex(dir, manifest.buildAt).some(p => p.sha256 === manifest.sha256))
+    return {recorded: false, sha256: manifest.sha256, buildAt: manifest.buildAt};
+  if (top && Date.parse(manifest.buildAt) <= Date.parse(top.buildAt))
+    throw new Error(`manifest buildAt ${manifest.buildAt} is not after the newest recorded ${top.buildAt}`);
+
+  const when = stamp(manifest.buildAt);
+  const pointPath = `points/${when.day}/${when.time}-${manifest.sha256.slice(0, 16)}.json`;
+  const makeFile = (tier, group, lines) => {
+    const label = tier === BASE_TIER ? `base-${group}` : tier === 0 ? 'new' : 'merged';
+    const tag = sha256(lines.join('\n')).slice(0, 16);
+    return {name: `entries/${when.day}/${when.time}-${label}-${tag}.ndjson.gz`, tier, group, lines, fresh: true};
+  };
+  const textAt = texts();
+
+  // The previous point: its files, every text in them, and its elements by key.
+  const prev = top ? readPoint(dir, top.point) : null;
+  const keyPath = prev?.delta ? prev.delta.from : top?.point;
+  const keyframe = prev && !prev.raw ? (prev.delta ? readPoint(dir, keyPath) : prev) : null;
+  const prevPools = prev && !prev.raw ? pointRefs(prev, keyframe) : [];
+  let files = prev && !prev.raw ? prev.files.map(f => ({...loadEntryFile(dir, f), tier: f.tier, group: f.group})) : [];
+  const byText = new Map();
+  // Unused lines can be patches whose base file is gone; only used lines must resolve.
+  const used = usage(files, prev && !prev.raw ? [prev.frame, ...prevPools.map(p => p.flat)].flat() : []);
+  files.forEach((f, fi) =>
+    f.lines.forEach((line, li) => {
+      if (isPatch(line) && !used[fi].has(li) && !files.some(x => x.name === patchOf(line).f)) return;
+      const t = textAt(files, fi, li);
+      if (!byText.has(t)) byText.set(t, [fi, li]);
+    }),
+  );
+  const fullRef = (fi, li) => {
+    const line = files[fi].lines[li];
+    return isPatch(line) ? [files.findIndex(x => x.name === patchOf(line).f), patchOf(line).l] : [fi, li];
+  };
+  const prevByKey = new Map();
+  if (prev && !prev.raw) {
+    prevByKey.set(FRAME_KEY, fullRef(...prev.frame));
+    for (const {path: poolPath, flat} of prevPools) {
+      const pool = {path: poolPath};
+      for (let i = 0; i < flat.length; i += 2)
+        prevByKey.set(elementKey(pool.path, textAt(files, flat[i], flat[i + 1]), i / 2), fullRef(flat[i], flat[i + 1]));
+    }
+  }
+
+  const text = Buffer.from(bytes).toString('utf8');
+  const parts = decompose(text, POOLED_PATHS);
+  let point;
+  let newElements = 0;
+  let rebased = true;
+  if (!parts) {
+    // Not in the expected form: keep the snapshot whole; the next point starts afresh.
+    files = [makeFile(BASE_TIER, 'raw', [JSON.stringify(text)])];
+    point = {raw: [0, 0]};
+    newElements = 1;
+  } else {
+    // Each element: an existing line with the same text, or a new line
+    // (a patch against the element's previous version when much smaller).
+    const fresh = [],
+      freshIndex = files.length;
+    const refOf = (t, key) => {
+      const hit = byText.get(t);
+      if (hit) return hit;
+      let line = t;
+      const base = prevByKey.get(key);
+      if (base) {
+        try {
+          const baseValue = JSON.parse(textAt(files, ...base));
+          const patch = diff(baseValue, JSON.parse(t));
+          if (patch && JSON.stringify(applyPatch(baseValue, patch)) === t) {
+            const candidate = '~' + JSON.stringify({f: files[base[0]].name, l: base[1], p: patch});
+            if (candidate.length < t.length * opt.patchRatio) line = candidate;
+          }
+        } catch {
+          /* keep the full text */
+        }
+      }
+      fresh.push(line);
+      byText.set(t, [freshIndex, fresh.length - 1]);
+      return [freshIndex, fresh.length - 1];
+    };
+    let refs = [];
+    const groups = []; // group of each ref (per pair)
+    refs.push(...refOf(parts.frame, FRAME_KEY));
+    groups.push(groupOf(null));
+    const pools = parts.pools.map(pool => {
+      const start = refs.length;
+      pool.items.forEach((t, i) => {
+        refs.push(...refOf(t, elementKey(pool.path, t, i)));
+        groups.push(groupOf(pool.path));
+      });
+      return {path: pool.path, start, end: refs.length};
+    });
+    newElements = fresh.length;
+    if (fresh.length) files.push(makeFile(0, null, fresh));
+
+    let merged = false;
+    // Too many files: the ones with the fewest used bytes (mostly notices
+    // that have expired) are merged into one, keeping only the used lines.
+    const liveBytes = () => {
+      const used = usage(files, refs);
+      return files.map((f, fi) => [...used[fi]].reduce((n, li) => n + f.lines[li].length, 0));
+    };
+    const others = files.map((f, i) => i).filter(i => files[i].tier !== BASE_TIER);
+    if (others.length > opt.maxFiles) {
+      const live = liveBytes();
+      const chosen = new Set(
+        others.sort((x, y) => live[x] - live[y]).slice(0, others.length - Math.floor(opt.maxFiles / 2)),
+      );
+      ({files, refs} = mergeFiles(files, refs, chosen, lines => makeFile(1, null, lines), textAt));
+      merged = true;
+      files = dropUnused(files, refs);
+    }
+
+    // Everything into new base files when unused bytes outweigh used ones.
+    rebased = false;
+    {
+      const used = usage(files, refs);
+      let live = 0,
+        dead = 0;
+      files.forEach((f, fi) =>
+        f.lines.forEach((line, li) => {
+          if (used[fi].has(li)) live += line.length;
+          else dead += line.length;
+        }),
+      );
+      if (!files.some(f => f.tier === BASE_TIER) || dead > live * opt.deadRatio) {
+        for (const group of new Set(groups)) {
+          const want = new Set();
+          for (let i = 0; i < refs.length; i += 2) if (groups[i / 2] === group) want.add(i);
+          ({files, refs} = mergeFiles(files, refs, null, lines => makeFile(BASE_TIER, group, lines), textAt, want));
+        }
+        files = dropUnused(files, refs);
+        rebased = true;
+      }
+    }
+    files = dropUnused(files, refs);
+    // Refs: in full, or as changes from the day's full point while no files
+    // were merged and the changes are much shorter.
+    const full = pools.map(p => ({path: p.path, refs: encodeRefs(refs.slice(p.start, p.end))}));
+    point = {frame: refs.slice(0, 2), pools: full};
+    if (keyframe && !merged && !rebased && stamp(keyframe.buildAt).day === when.day) {
+      const baseNames = keyframe.files.map(f => f.name),
+        names = files.map(f => f.name);
+      const base = new Map(pointRefs(keyframe).map(p => [p.path, p.flat]));
+      const delta = pools.map(p => ({
+        path: p.path,
+        ops: diffRefs(base.get(p.path) ?? [], baseNames, refs.slice(p.start, p.end), names),
+      }));
+      if (JSON.stringify(delta).length < JSON.stringify(full).length * 0.5)
+        point = {frame: refs.slice(0, 2), delta: {from: keyPath, pools: delta}};
+    }
+  }
+
+  // Write the new entry files, then the point, the day index and latest.json.
+  let written = 0;
+  const listed = files.map(f => {
+    if (!f.fresh) return prev.files.find(p => p.name === f.name);
+    const packed = gzipSync(Buffer.from(f.lines.map(l => l + '\n').join(''), 'utf8'), {level: 9});
+    writeFile(path.join(dir, ROOT, f.name), packed);
+    written += packed.byteLength;
+    return {
+      name: f.name,
+      sha256: sha256(packed),
+      bytes: packed.byteLength,
+      tier: f.tier,
+      ...(f.group ? {group: f.group} : {}),
+      lines: f.lines.length,
+    };
+  });
+  point = {
+    format: FORMAT,
+    sha256: manifest.sha256,
+    byteLength: bytes.byteLength,
+    buildAt: manifest.buildAt,
+    manifestFile: manifest.file,
+    recordedAt,
+    via,
+    files: listed,
+    ...point,
+  };
+  const pointText = JSON.stringify(point) + '\n';
+  writeFile(path.join(dir, ROOT, pointPath), pointText);
+  written += Buffer.byteLength(pointText);
+  const entry = {buildAt: manifest.buildAt, sha256: manifest.sha256, point: pointPath};
+  const index = [...dayIndex(dir, manifest.buildAt), entry].sort((a, b) => a.buildAt.localeCompare(b.buildAt));
+  writeFile(path.join(dir, ROOT, 'index', `${when.day}.json`), JSON.stringify({points: index}, null, 1) + '\n');
+  writeFile(path.join(dir, ROOT, 'latest.json'), JSON.stringify(entry, null, 1) + '\n');
+
+  // Read everything back from disk before reporting success.
+  rebuild(dir, pointPath);
+  return {
+    recorded: true,
+    sha256: manifest.sha256,
+    buildAt: manifest.buildAt,
+    point: pointPath,
+    newElements,
+    rebased,
+    files: listed.length,
+    readBytes: listed.reduce((n, f) => n + f.bytes, 0) + Buffer.byteLength(pointText),
+    written,
+  };
+}
