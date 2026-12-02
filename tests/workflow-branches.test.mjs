@@ -1,0 +1,119 @@
+// The workflows' branch checks, run against a local bare repository standing
+// in for GitHub (git's url.<base>.insteadOf), with and without the branches.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync, chmodSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const tmp = () => mkdtempSync(path.join(tmpdir(), 'wb-'));
+const git = (cwd, ...args) => execFileSync('git', args, {cwd, encoding: 'utf8', env: {...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid'}});
+
+/** The `run: |` block of a named step, as Actions passes it to bash. */
+function stepScript(workflow, name) {
+  const lines = readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8').split('\n');
+  const at = lines.findIndex(l => l.trim() === `- name: ${name}`);
+  assert.ok(at >= 0, name);
+  const run = lines.findIndex((l, i) => i > at && /^\s+run: \|$/.test(l));
+  const indent = lines[run + 1].match(/^\s*/)[0].length, body = [];
+  for (let i = run + 1; i < lines.length && (lines[i].trim() === '' || lines[i].match(/^\s*/)[0].length >= indent); i++) body.push(lines[i].slice(indent));
+  return body.join('\n').replace(/\$\{\{ github\.event_name \}\}/g, 'workflow_dispatch');
+}
+/** A bare repository at <dir>/owner/repo.git with the given branches, each holding the given files. */
+function remote(branches) {
+  const base = tmp(), bare = path.join(base, 'owner', 'repo.git');
+  mkdirSync(path.dirname(bare), {recursive: true});
+  git(base, 'init', '-q', '--bare', bare);
+  for (const [branch, files] of Object.entries(branches)) {
+    const work = tmp();
+    git(work, 'init', '-q', '-b', 'x');
+    for (const [file, content] of Object.entries(files)) { mkdirSync(path.dirname(path.join(work, file)), {recursive: true}); writeFileSync(path.join(work, file), content); }
+    git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', branch); git(work, 'push', '-q', bare, `HEAD:refs/heads/${branch}`);
+  }
+  return {base, bare};
+}
+function runStep(script, {base, cwd, extraEnv = {}}) {
+  const temp = tmp(), envFile = path.join(temp, 'env'), summary = path.join(temp, 'summary');
+  writeFileSync(envFile, ''); writeFileSync(summary, '');
+  const env = {
+    ...process.env, GITHUB_REPOSITORY: 'owner/repo', GITHUB_WORKSPACE: ROOT, RUNNER_TEMP: temp, GITHUB_ENV: envFile, GITHUB_STEP_SUMMARY: summary, GH_TOKEN: 'token',
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: `url.file://${base}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/',
+    GIT_CONFIG_KEY_1: `url.file://${base}/.insteadOf`, GIT_CONFIG_VALUE_1: 'https://x-access-token:token@github.com/',
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid',
+    ...extraEnv,
+  };
+  const r = spawnSync('bash', ['-e', '-c', script], {cwd, env, encoding: 'utf8'});
+  const exported = Object.fromEntries(readFileSync(envFile, 'utf8').split('\n').filter(Boolean).map(l => l.split(/=(.*)/s).slice(0, 2)));
+  return {status: r.status, stdout: r.stdout, stderr: r.stderr, env: exported, temp};
+}
+
+test('has-branch matches the whole branch name only', () => {
+  const {base, bare} = remote({'claude/hydropac-mirror': {a: '1'}, data: {a: '1'}, 'claude/data': {a: '1'}});
+  const has = name => spawnSync(path.join(ROOT, 'tools/has-branch.sh'), [bare, name]).status;
+  assert.equal(has('hydropac-mirror'), 1, 'claude/hydropac-mirror is not hydropac-mirror');
+  assert.equal(has('data'), 0);
+  assert.equal(has('archive'), 1);
+  assert.equal(spawnSync(path.join(ROOT, 'tools/has-branch.sh'), [path.join(base, 'missing.git'), 'data']).status, 2, 'a remote that cannot be listed');
+  // The tail match this replaces would have found it.
+  assert.equal(spawnSync('git', ['ls-remote', '--exit-code', '--heads', bare, 'hydropac-mirror']).status, 0);
+});
+
+test('the mirror job: first run without the branch, second run with it', () => {
+  const {base, bare} = remote({'claude/hydropac-mirror': {'README.md': 'not the copy'}});
+  const checkout = stepScript('hydropac-mirror.yml', 'Check out the copy');
+  const commit = stepScript('hydropac-mirror.yml', 'Commit a changed copy or attempt count');
+  // First run: no hydropac-mirror branch yet (only claude/hydropac-mirror).
+  const first = runStep(checkout, {base, cwd: ROOT});
+  assert.equal(first.status, 0, first.stderr);
+  const dir = first.env.MIRROR_DIR;
+  assert.ok(!existsSync(path.join(dir, 'README.md')), 'nothing was taken from claude/hydropac-mirror');
+  writeFileSync(path.join(dir, 'meta.json'), '{"n":1}\n');
+  const pushed = runStep(commit, {base, cwd: ROOT, extraEnv: {MIRROR_DIR: dir}});
+  assert.equal(pushed.status, 0, pushed.stderr);
+  assert.match(git(bare, 'show', 'refs/heads/hydropac-mirror:meta.json'), /"n":1/);
+  // Second run: the branch exists and is checked out; a change is a new commit on it.
+  const second = runStep(checkout, {base, cwd: ROOT});
+  assert.equal(second.status, 0, second.stderr);
+  const dir2 = second.env.MIRROR_DIR;
+  assert.equal(readFileSync(path.join(dir2, 'meta.json'), 'utf8'), '{"n":1}\n');
+  writeFileSync(path.join(dir2, 'meta.json'), '{"n":2}\n');
+  const again = runStep(commit, {base, cwd: ROOT, extraEnv: {MIRROR_DIR: dir2}});
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(git(bare, 'rev-list', '--count', 'refs/heads/hydropac-mirror').trim(), '2', 'no force push: history grows');
+  // Unchanged: nothing is committed.
+  const third = runStep(checkout, {base, cwd: ROOT});
+  assert.match(runStep(commit, {base, cwd: ROOT, extraEnv: {MIRROR_DIR: third.env.MIRROR_DIR}}).stdout, /Nothing changed/);
+  // A remote that cannot be listed stops the job.
+  assert.notEqual(runStep(checkout, {base: path.join(base, 'nowhere'), cwd: ROOT}).status, 0);
+});
+
+test('the collector: data and the copy are taken by their exact names', () => {
+  // Actions runs the step in the repository's checkout.
+  const work = tmp();
+  git(work, 'init', '-q');
+  mkdirSync(path.join(work, 'tools')); mkdirSync(path.join(work, 'taiwan-notice'));
+  copyFileSync(path.join(ROOT, 'tools/has-branch.sh'), path.join(work, 'tools/has-branch.sh')); chmodSync(path.join(work, 'tools/has-branch.sh'), 0o755);
+  copyFileSync(path.join(ROOT, 'taiwan-notice/ledger-seed.json'), path.join(work, 'taiwan-notice/ledger-seed.json'));
+  const restore = stepScript('collect.yml', 'Restore saved state from the data branch');
+  const data = {'state/notam.sqlite': 'saved state', 'public/api/tw-firing-ledger.json': JSON.stringify({notices: []})};
+  // Only claude/hydropac-mirror and claude/data: neither is taken.
+  let r = remote({'claude/hydropac-mirror': {'DailyMemPAC.txt': 'x', 'meta.json': '{}'}, 'claude/data': data});
+  let out = runStep(restore, {base: r.base, cwd: work});
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /No data branch yet/);
+  assert.ok(!existsSync(path.join(work, 'state/notam.sqlite')));
+  assert.ok(!existsSync(path.join(work, 'state/hydropac-mirror')));
+  // Both present.
+  r = remote({data, 'hydropac-mirror': {'DailyMemPAC.txt': 'HYDROPAC IN FORCE', 'meta.json': '{"schemaVersion":1}'}});
+  out = runStep(restore, {base: r.base, cwd: work});
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(readFileSync(path.join(work, 'state/notam.sqlite'), 'utf8'), 'saved state');
+  assert.equal(readFileSync(path.join(work, 'state/hydropac-mirror/DailyMemPAC.txt'), 'utf8'), 'HYDROPAC IN FORCE');
+  // Branches that cannot be listed: stop rather than start from an empty store.
+  const empty = tmp(); git(empty, 'init', '-q');
+  out = runStep(restore, {base: path.join(r.base, 'nowhere'), cwd: empty});
+  assert.notEqual(out.status, 0);
+});

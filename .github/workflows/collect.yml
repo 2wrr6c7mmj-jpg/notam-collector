@@ -48,8 +48,14 @@ jobs:
       - name: Restore saved state from the data branch
         run: |
           mkdir -p state
-          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" data >/dev/null; then
-            git fetch --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" data
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          # Exactly refs/heads/data (a plain ls-remote pattern matches any
+          # branch ending in /data). If the branches cannot be listed, stop:
+          # starting from an empty store would overwrite the saved state.
+          found=0; tools/has-branch.sh "$url" data || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
+            git fetch --depth 1 "$url" refs/heads/data
             git show FETCH_HEAD:state/notam.sqlite > state/notam.sqlite
             echo "Restored $(stat -c %s state/notam.sqlite) bytes of saved state."
             last=$(git show -s --format=%ct FETCH_HEAD)
@@ -70,8 +76,8 @@ jobs:
           # The HYDROPAC copy kept by hydropac-mirror.yml, read through git like
           # the saved state (no further network address for the collector).
           # The collector uses it only when its own requests fail.
-          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror >/dev/null 2>&1 \
-             && git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror; then
+          # Exactly refs/heads/hydropac-mirror; without it the collection goes on.
+          if tools/has-branch.sh "$url" hydropac-mirror && git fetch -q --depth 1 "$url" refs/heads/hydropac-mirror; then
             mkdir -p state/hydropac-mirror
             git show FETCH_HEAD:DailyMemPAC.txt > state/hydropac-mirror/DailyMemPAC.txt 2>/dev/null || rm -f state/hydropac-mirror/DailyMemPAC.txt
             git show FETCH_HEAD:meta.json > state/hydropac-mirror/meta.json 2>/dev/null || rm -f state/hydropac-mirror/meta.json
