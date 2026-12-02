@@ -1,0 +1,203 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {gunzipSync} from 'node:zlib';
+import {execFileSync} from 'node:child_process';
+import {BASE_TIER, ROOT, dayIndex, latest, pointAt, pointBySha, rebuild, record} from '../archive/store.mjs';
+import {applyPatch, decodeRefs, diff, encodeRefs} from '../archive/format.mjs';
+
+import {H2, T0, listFiles, sha256, tmp, world} from './archive-world.mjs';
+
+test('every recorded point rebuilds byte for byte, also after many later points', () => {
+  const dir = tmp();
+  const w = world(7);
+  const shas = [];
+  const frozen = new Map(); // point and entry files must never change once written
+  for (let i = 0; i < 40; i++) {
+    const snap = i === 0 ? w.snapshot(T0) : w.step(T0 + i * H2);
+    const result = record(dir, snap, {maxFiles: 4, deadRatio: 0.5, maxChain: 3});
+    assert.equal(result.recorded, true);
+    shas.push(snap.manifest.sha256);
+    for (const f of listFiles(path.join(dir, ROOT))) {
+      if (!/^(points|entries)\//.test(f)) continue;
+      const bytes = fs.readFileSync(path.join(dir, ROOT, f));
+      if (frozen.has(f)) assert.equal(sha256(bytes), frozen.get(f), `${f} was rewritten`);
+      else frozen.set(f, sha256(bytes));
+    }
+  }
+  const points = shas.map(sha => pointBySha(dir, sha));
+  points.forEach((p, i) => {
+    const {bytes} = rebuild(dir, p.point);
+    assert.equal(sha256(bytes), shas[i]);
+  });
+  // Merges and base rewrites happened, and the read set stayed small.
+  const lists = points.map(p => JSON.parse(fs.readFileSync(path.join(dir, ROOT, p.point))).files);
+  assert.ok(
+    lists.every(l => l.filter(f => f.tier !== BASE_TIER).length <= 4),
+    'at most maxFiles other files',
+  );
+  const kinds = points.map(p => JSON.parse(fs.readFileSync(path.join(dir, ROOT, p.point))));
+  assert.ok(kinds.some(p => p.delta) && kinds.some(p => p.pools), 'full points and delta points');
+  for (const p of kinds.filter(p => p.delta)) {
+    const from = JSON.parse(fs.readFileSync(path.join(dir, ROOT, p.delta.from)));
+    assert.ok(from.pools && from.buildAt.slice(0, 10) === p.buildAt.slice(0, 10), 'delta from a full point of the day');
+  }
+  const entryNames = new Set(listFiles(path.join(dir, ROOT, 'entries')));
+  assert.ok(
+    [...entryNames].some(f => /-merged-/.test(f)),
+    'files were merged',
+  );
+  assert.ok(
+    [...entryNames].some(f => /base-aviation/.test(f) && !f.startsWith('2026/12/01/2116')),
+    'base files were rewritten',
+  );
+  // Small changes are stored as patches.
+  const lines = [...entryNames].flatMap(f =>
+    gunzipSync(fs.readFileSync(path.join(dir, ROOT, 'entries', f)))
+      .toString()
+      .split('\n'),
+  );
+  assert.ok(lines.some(l => l.startsWith('~')));
+  assert.ok(
+    lines.some(l => l.startsWith('~{"f":""')),
+    'merged chains name bases in their own file',
+  );
+  // Patches chain on the previous version, and the chain is cut at maxChain.
+  const byName = new Map(
+    [...entryNames].map(f => [
+      `entries/${f}`,
+      gunzipSync(fs.readFileSync(path.join(dir, ROOT, 'entries', f)))
+        .toString()
+        .split('\n'),
+    ]),
+  );
+  const depthOf = (file, line) => {
+    if (!line.startsWith('~')) return 0;
+    const {f, l} = JSON.parse(line.slice(1));
+    const base = f === '' ? file : f;
+    return 1 + depthOf(base, byName.get(base)[l]);
+  };
+  const depths = [...byName].flatMap(([file, ls]) => ls.filter(l => l.startsWith('~')).map(l => depthOf(file, l)));
+  assert.ok(Math.max(...depths) === 3, `chains up to maxChain, got ${Math.max(...depths)}`);
+});
+
+test('a snapshot already recorded writes nothing', () => {
+  const dir = tmp();
+  const w = world(3);
+  const snap = w.snapshot(T0);
+  assert.equal(record(dir, snap).recorded, true);
+  const before = listFiles(dir).map(f => [f, sha256(fs.readFileSync(path.join(dir, f)))]);
+  const again = record(dir, snap);
+  assert.equal(again.recorded, false);
+  assert.deepEqual(
+    listFiles(dir).map(f => [f, sha256(fs.readFileSync(path.join(dir, f)))]),
+    before,
+  );
+});
+
+test('a snapshot built before the newest point is left out, and one recorded earlier is not recorded again', () => {
+  const dir = tmp();
+  const w = world(4);
+  const first = w.snapshot(T0 + H2);
+  record(dir, first);
+  const before = listFiles(dir);
+  assert.deepEqual(record(dir, w.snapshot(T0)), {
+    recorded: false,
+    older: true,
+    sha256: w.snapshot(T0).manifest.sha256,
+    buildAt: new Date(T0).toISOString(),
+  });
+  record(dir, w.step(T0 + 30 * H2)); // another day
+  assert.equal(record(dir, first).recorded, false); // the site went back to a build already recorded
+  assert.equal(listFiles(dir).length > before.length, true);
+});
+
+test('bytes that do not match the manifest are refused', () => {
+  const dir = tmp();
+  const snap = world(5).snapshot(T0);
+  assert.throws(() => record(dir, {...snap, bytes: Buffer.concat([snap.bytes, Buffer.from(' ')])}), /do not match/);
+});
+
+test('a snapshot in another form is kept whole, and recording carries on after it', () => {
+  const dir = tmp();
+  const w = world(6);
+  record(dir, w.snapshot(T0));
+  const odd = Buffer.from('{\n  "schemaVersion": 1,\n  "buildAt": "2026-12-01T23:16:00.000Z"\n}\n');
+  const oddManifest = {sha256: sha256(odd), buildAt: '2026-12-01T23:16:00.000Z', file: 'x'};
+  assert.equal(record(dir, {manifest: oddManifest, bytes: odd}).recorded, true);
+  assert.deepEqual(rebuild(dir, latest(dir).point).bytes, odd);
+  const after = w.step(T0 + 2 * H2);
+  record(dir, after);
+  assert.equal(sha256(rebuild(dir, latest(dir).point).bytes), after.manifest.sha256);
+});
+
+test('points are found by time and by hash', () => {
+  const dir = tmp();
+  const w = world(8);
+  const a = w.snapshot(T0),
+    b = w.step(T0 + H2),
+    c = w.step(T0 + 2 * H2);
+  for (const s of [a, b, c]) record(dir, s);
+  assert.equal(pointAt(dir, new Date(T0 + H2 + 60_000).toISOString()).sha256, b.manifest.sha256);
+  assert.equal(pointAt(dir, new Date(T0 - 1).toISOString()), null);
+  assert.equal(pointBySha(dir, a.manifest.sha256).buildAt, a.manifest.buildAt);
+  assert.equal(dayIndex(dir, a.manifest.buildAt).length, 2); // 21:16 and 23:16 on 1 December
+});
+
+test('patches and refs round-trip', () => {
+  const a = {k: 1, list: [1, 2, {x: 1}], o: {y: 'long text '.repeat(10), z: 2}, gone: true};
+  const b = {list: [1, 3, {x: 2}], k: 1, o: {y: 'long text '.repeat(10), z: 3}, added: null};
+  const p = JSON.parse(JSON.stringify(diff(a, b)));
+  assert.equal(JSON.stringify(applyPatch(a, p)), JSON.stringify(b));
+  for (const [x, y] of [
+    [[1], [1, 2]],
+    [
+      [1, 2, 3],
+      [1, 3],
+    ],
+    [[], [{q: 1}]],
+    [
+      [1, 2],
+      [3, 4, 5],
+    ],
+  ]) {
+    const q = JSON.parse(JSON.stringify(diff(x, y)));
+    assert.deepEqual(applyPatch(x, q), y);
+  }
+  assert.equal(diff(1, 2), null);
+  assert.equal(diff([1], {a: 1}), null);
+  const refs = [0, 5, 0, 6, 0, 7, 1, 0, 0, 2, 2, 9, 2, 10];
+  const runs = encodeRefs(refs);
+  assert.deepEqual(runs, [0, 5, 3, 1, 0, 1, 0, -6, 1, 2, 9, 2]);
+  assert.deepEqual(decodeRefs(runs), refs);
+});
+
+test('needed.mjs lists the files the next record reads that are not checked out', () => {
+  const dir = tmp();
+  const w = world(9);
+  record(dir, w.snapshot(T0));
+  for (let i = 1; i < 6; i++) record(dir, w.step(T0 + i * H2), {maxChain: 2});
+  const top = latest(dir);
+  const point = JSON.parse(fs.readFileSync(path.join(dir, ROOT, top.point)));
+  const expected = [top.point, ...(point.delta ? [point.delta.from] : []), ...point.files.map(f => f.name)];
+  const run = () =>
+    execFileSync(process.execPath, [new URL('../archive/needed.mjs', import.meta.url).pathname, dir], {
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .filter(Boolean)
+      .sort();
+  assert.deepEqual(run(), []);
+  // A sparse checkout starts with the indexes and latest.json only.
+  for (const rel of expected) fs.rmSync(path.join(dir, ROOT, rel), {force: true});
+  assert.deepEqual(run(), [`/${ROOT}/${top.point}`]);
+  fs.writeFileSync(path.join(dir, ROOT, top.point), JSON.stringify(point));
+  assert.deepEqual(
+    run(),
+    expected
+      .slice(1)
+      .map(rel => `/${ROOT}/${rel}`)
+      .sort(),
+  );
+});

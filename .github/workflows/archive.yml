@@ -1,0 +1,92 @@
+name: Archive published NOTAM Watch snapshots
+run-name: archive-${{ github.event_name }}
+on:
+  schedule:
+    # NOTAM Watch publishes every 2 h, starting around :13 past odd UTC hours
+    # and finishing a few minutes later. The main slot follows it; the second
+    # slot catches a late publication or a scheduled run GitHub dropped. A run
+    # that finds the snapshot already recorded writes nothing. A publication
+    # replaced before any run reads it is missed; only the live one can be read.
+    - cron: '41 1-23/2 * * *'
+    - cron: '7 0-22/2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: notam-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the archive code
+        run: node --test tests/archive-*.test.mjs
+      # Only the files the recorder reads: the day indexes, the newest point,
+      # the full point it may be based on, and the entry files it lists.
+      # Everything else stays on the server.
+      - name: Check out the archive branch
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          dir="$RUNNER_TEMP/archive"
+          if git ls-remote --exit-code --heads "$url" archive >/dev/null; then
+            git clone -q --depth 1 --filter=blob:none --no-checkout --branch archive --single-branch "$url" "$dir"
+            cd "$dir"
+            git sparse-checkout set --no-cone /README.md /v1/latest.json /v1/index/
+            git checkout -q archive
+            for round in 1 2 3; do
+              paths=$(node "$GITHUB_WORKSPACE/archive/needed.mjs" .)
+              [ -z "$paths" ] && break
+              git sparse-checkout add $paths
+            done
+            test -z "$(node "$GITHUB_WORKSPACE/archive/needed.mjs" .)"
+          else
+            echo "No archive branch yet; this run starts it."
+            git init -q -b archive "$dir"
+          fi
+      - name: Record the live snapshot when it is new
+        id: record
+        run: node archive/record.mjs --dir "$RUNNER_TEMP/archive" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+      - name: Rebuild the recorded snapshot from the archive and compare
+        if: steps.record.outputs.recorded == 'true'
+        env:
+          SHA256: ${{ steps.record.outputs.sha256 }}
+        run: node archive/rebuild.mjs --dir "$RUNNER_TEMP/archive" --sha256 "$SHA256" --check
+      # Points and entry files are written once. Only latest.json and the day
+      # indexes may change; every other path in the commit must be new.
+      - name: Stage, and stop unless every other change is a new file
+        if: steps.record.outputs.recorded == 'true'
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/archive"
+          git add --sparse -A
+          git diff --cached --name-status
+          bad=$(git diff --cached --name-status --no-renames | awk '
+            $1 == "A" { next }
+            $1 == "M" && ($2 == "v1/latest.json" || $2 ~ /^v1\/index\//) { next }
+            { print }')
+          if [ -n "$bad" ]; then
+            echo "::error::The archive may only gain files; these changes are refused:"
+            echo "$bad"
+            exit 1
+          fi
+      - name: Commit and push (append only)
+        if: steps.record.outputs.recorded == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_AT: ${{ steps.record.outputs.build_at }}
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/archive"
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git commit -q -m "Snapshot ${BUILD_AT}"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:archive
+          echo "Pushed $(git rev-parse --short HEAD) to archive."
