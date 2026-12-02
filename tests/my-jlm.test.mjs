@@ -256,3 +256,54 @@ test('own allowance of five requests; stop switch keeps regional-31', async () =
   assert.deepEqual(row.collection.entries, []);
   assert.equal(payload.maritimeContract.profile, 'regional-31');
 });
+
+const sarawak = (dates) => TEXT(FILES['SWK 121']).replace(/121\/2026\(T\) – KM TEGAS/, '89/2026(T) – KM SRI AMAN').replace('on 1st September 2026, from 9:00 AM to 5:00 PM', dates);
+async function amendedRun(originalText, previousRecord) {
+  const swk89 = MEDIA.find(m => m.title.rendered.startsWith('89-2026(T)'));
+  const swk103 = MEDIA.find(m => m.title.rendered.startsWith('103-2026(T)'));
+  const extract = async bytes => new TextDecoder().decode(bytes).slice(9) === new URL(swk89.source_url).href ? originalText : TEXT(FILES['SWK 103']);
+  return collectMyJlmSource(myJlmSource, previousRecord ?? empty(), {fetcher: site({list: [swk89, swk103]}).fetcher, budget: budget(), now: Date.UTC(2026, 7, 1), extract});
+}
+
+test('new dates of an amendment keep the daily window of the notice they amend', async () => {
+  const timed = await amendedRun(sarawak('from 7th to 10th August 2026, from 9am to 6pm daily'));
+  const n = timed.items.find(x => x.id === 'MALAYSIA NTM SWK 89/2026');
+  assert.deepEqual(n.validityPeriods, [21, 22, 23].map(d => ({start: L(`2026-08-${d}T09:00`), end: L(`2026-08-${d}T18:00`)})));
+  assert.equal(n.timeUncertain, false);
+  // Unknown times in the original: the new days are kept, the times stay uncertain.
+  const unknown = await amendedRun(sarawak('from 7th to 10th August 2026, from 9am to 6pm and 8pm to 10pm'));
+  const u = unknown.items.find(x => x.id === 'MALAYSIA NTM SWK 89/2026');
+  assert.deepEqual(u.validityPeriods, [{start: L('2026-08-21T00:00'), end: L('2026-08-24T00:00'), precision: 'date'}]);
+  assert.equal(u.timeUncertain, true);
+  assert.equal(u.navareaEvidence.activityComplete, false);
+  // A record saved before windows were kept: the window is read from its periods.
+  const swk89 = MEDIA.find(m => m.title.rendered.startsWith('89-2026(T)'));
+  const once = await collectMyJlmSource(myJlmSource, empty(), {fetcher: site({list: [swk89]}).fetcher, budget: budget(), now: Date.UTC(2026, 7, 1), extract: async () => sarawak('from 7th to 10th August 2026, from 9am to 6pm daily')});
+  const legacy = {...once, items: once.items.map(x => ({...x, myJlm: {...x.myJlm, window: undefined}}))};
+  delete legacy.items[0].myJlm.window;
+  const later = await amendedRun(TEXT(FILES['SWK 121']), legacy);
+  assert.deepEqual(later.items.find(x => x.id === 'MALAYSIA NTM SWK 89/2026').validityPeriods[0], {start: L('2026-08-21T09:00'), end: L('2026-08-21T18:00')});
+});
+
+test('a replaced upload (new modified time) is read again; an unchanged one is not', async () => {
+  const p208 = MEDIA.find(m => /NTM 208\(T\)/.test(m.title.rendered));
+  const extract = textOf([classifyMyJlmMedia(p208)]);
+  const s1 = site({list: [p208]});
+  const first = await collectMyJlmSource(myJlmSource, empty(), {fetcher: s1.fetcher, budget: budget(), now: NOW, extract});
+  assert.equal(s1.requests.filter(isMyJlmPdfUrl).length, 1);
+  assert.equal(first.myJlm.seen[p208.id].modified, p208.modified_gmt);
+  const s2 = site({list: [p208]});
+  const same = await collectMyJlmSource(myJlmSource, first, {fetcher: s2.fetcher, budget: budget(), now: NOW + 7200000, extract});
+  assert.equal(s2.requests.filter(isMyJlmPdfUrl).length, 0);
+  const s3 = site({list: [{...p208, modified_gmt: '2026-11-07T01:00:00'}]});
+  const reread = await collectMyJlmSource(myJlmSource, same, {fetcher: s3.fetcher, budget: budget(), now: NOW + 2 * 7200000, extract});
+  assert.equal(s3.requests.filter(isMyJlmPdfUrl).length, 1);
+  assert.equal(reread.myJlm.seen[p208.id].modified, '2026-11-07T01:00:00');
+  assert.equal(reread.myJlm.seen[p208.id].attempts, 1);
+  // A record saved before modified times were kept is not read again; the time is filled in.
+  const legacy = {...first, myJlm: {...first.myJlm, seen: {[p208.id]: {...first.myJlm.seen[p208.id], modified: undefined}}}};
+  const s4 = site({list: [p208]});
+  const filled = await collectMyJlmSource(myJlmSource, legacy, {fetcher: s4.fetcher, budget: budget(), now: NOW + 7200000, extract});
+  assert.equal(s4.requests.filter(isMyJlmPdfUrl).length, 0);
+  assert.equal(filled.myJlm.seen[p208.id].modified, p208.modified_gmt);
+});

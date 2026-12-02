@@ -37,10 +37,12 @@ export function myJlmCollectionEnabled(env:Record<string,string|undefined>|undef
 
 export type MyJlmSeries='P'|'SWK';
 export type MyJlmMedia={id:number;date_gmt:string;modified_gmt?:string;title:{rendered:string};source_url:string};
-export type MyJlmEntry={mediaId:number;series:MyJlmSeries;number:number;year:number;title:string;url:string;postedAt:number;kind:'notice'|'cancel'|'amendment';target?:string};
-export type MyJlmSeen={status:'read'|'failed'|'skipped';attempts:number;sha256?:string;at:number};
+export type MyJlmEntry={mediaId:number;series:MyJlmSeries;number:number;year:number;title:string;url:string;postedAt:number;modified:string|null;kind:'notice'|'cancel'|'amendment';target?:string};
+export type MyJlmSeen={status:'read'|'failed'|'skipped';attempts:number;sha256?:string;at:number;modified?:string|null};
+/** The daily time window of a notice (minutes from local midnight), 'day' for whole days, null when unknown. */
+export type MyJlmWindow={from:number;to:number}|'day'|null;
 export type MyJlmEvidence=Omit<NavareaEvidence,'navarea'>&{navarea:'MY-NTM'};
-export type MyJlmNotice=Notice&{navareaEvidence:MyJlmEvidence;myJlm:{mediaId:number;series:MyJlmSeries;position:string;activity:string}};
+export type MyJlmNotice=Notice&{navareaEvidence:MyJlmEvidence;myJlm:{mediaId:number;series:MyJlmSeries;position:string;activity:string;window?:MyJlmWindow}};
 export type MyJlmRecord=SourceRecord&{myJlm?:{schemaVersion:1;stopped?:true;listedAt:number|null;listComplete:boolean;seen:Record<string,MyJlmSeen>;cancelled:string[];amendments:Record<string,string>}};
 
 export const myJlmId=(series:MyJlmSeries,number:number|string,year:number|string)=>`MALAYSIA NTM ${series} ${Number(number)}/${year}`;
@@ -64,7 +66,8 @@ export function classifyMyJlmMedia(m:MyJlmMedia):MyJlmEntry|null{
  if(!isMilitaryTitle(rest))return null;
  const amend=rest.match(/\b(?:AMENDMENT|CORRIGENDUM) TO (?:PENINSULAR )?NTM\s*(\d{1,3})\s*[-/(]?\s*(?:\(\s*[TR]\s*\)|[TR])?\s*[-/]?\s*(20\d{2})?/);
  const kind=/\bCANCEL(?:LED|LATION)?\b/.test(rest)?'cancel':amend?'amendment':'notice';
- return {mediaId:m.id,series,number,year,title,url:new URL(m.source_url).href,postedAt,kind,...(amend?{target:myJlmId(series,amend[1],amend[2]||year)}:{})};
+ const modified=typeof m.modified_gmt==='string'&&/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(m.modified_gmt)?m.modified_gmt:null;
+ return {mediaId:m.id,series,number,year,title,url:new URL(m.source_url).href,postedAt,modified,kind,...(amend?{target:myJlmId(series,amend[1],amend[2]||year)}:{})};
 }
 
 export function myJlmListUrl(now:number){
@@ -127,7 +130,7 @@ function clock(h:string,m:string,ap?:string){let hh=+h;const mm=+m;if(ap){if(hh<
 export function myJlmSchedule(activityText:string,postedAt:number){
  let t=' '+activityText.toUpperCase().replace(/[‘’′]/g,"'").replace(/\s+/g,' ')+' ';
  const D='(\\d{1,2})(?:ST|ND|RD|TH)?',SEP='\\s*(?:,|&|AND)\\s*';
- const empty={periods:[] as Period[],timeUncertain:true};
+ const empty={periods:[] as Period[],timeUncertain:true,window:null as MyJlmWindow};
  const days:number[]=[];let found=0;
  const take=(re:RegExp,fn:(m:RegExpMatchArray)=>number[]|null)=>{for(const m of [...t.matchAll(re)]){found++;const d=fn(m);if(!d){found=Infinity;return;}days.push(...d);t=t.replace(m[0],' ');}};
  // 21st, 26th, 27th & 30th April 2026
@@ -148,16 +151,16 @@ export function myJlmSchedule(activityText:string,postedAt:number){
  if(!ampm.length&&!h24.length){
   // Whole days; consecutive days form one span.
   const spans:Period[]=[];for(const d of sorted){const last=spans.at(-1);if(last&&last.end===d)last.end=d+DAY;else spans.push({start:d,end:d+DAY,precision:'date'});}
-  return {periods:spans,timeUncertain:false};
+  return {periods:spans,timeUncertain:false,window:'day' as MyJlmWindow};
  }
  let from:number|null,to:number|null;
  if(ampm.length){const m=ampm[0];from=clock(m[1],m[2]||'00',m[3]);to=clock(m[4],m[5]||'00',m[6]);}
  else{const m=h24[0];from=clock(m[1],m[2]);to=clock(m[3],m[4]);}
  if(from===null||to===null||to<=from)return empty;
- return {periods:sorted.map(d=>({start:d+from!*MINUTE,end:d+to!*MINUTE})),timeUncertain:false};
+ return {periods:sorted.map(d=>({start:d+from!*MINUTE,end:d+to!*MINUTE})),timeUncertain:false,window:{from,to} as MyJlmWindow};
 }
 
-export type MyJlmParsed={id:string;series:MyJlmSeries;position:string;activity:string;shapes:Shape[];geometryUncertain:boolean;periods:Period[];timeUncertain:boolean;clearanceNm:number|null;amendedTarget?:string;amendedPeriods?:Period[]};
+export type MyJlmParsed={id:string;series:MyJlmSeries;position:string;activity:string;shapes:Shape[];geometryUncertain:boolean;periods:Period[];timeUncertain:boolean;window:MyJlmWindow;clearanceNm:number|null;amendedTarget?:string;amendedPeriods?:Period[]};
 const ACTIVITY:[RegExp,string][]=[[/MISSILE/,'ミサイル射撃'],[/GUN(?:NERY| FIRING)|GPMG/,'射撃訓練'],[/FIRING/,'射撃訓練'],[/DECK LANDING/,'艦上離着艦訓練'],[/MINE COUNTER ?MEASURE|MCMEX/,'対機雷戦訓練'],[/AMPHIBIOUS/,'上陸訓練'],[/MILITARY EXERCISE|NAVAL EXERCISE|WARSHIP|OSTEX/,'軍事演習']];
 /** Read one notice's text. The header must name the same series, number and year as the listing. */
 export function parseMyJlmText(raw:string,entry:MyJlmEntry):MyJlmParsed{
@@ -177,14 +180,14 @@ export function parseMyJlmText(raw:string,entry:MyJlmEntry):MyJlmParsed{
  const dated=activity.replace(ANGLE,' ');
  const kinds=[...new Set(ACTIVITY.filter(([re])=>re.test(T)).map(([,l])=>l))].slice(0,2);
  const clearance=T.match(/WITHIN\s+(\d+(?:\.\d+)?)\s*NM\s+OF THE (?:PERIMETER|AREA)/);
- const parsed:MyJlmParsed={id,series:entry.series,position,activity:kinds.join('・')||'軍事演習',shapes:geo.shapes,geometryUncertain:geo.uncertain,periods:[],timeUncertain:true,clearanceNm:clearance?+clearance[1]:null};
+ const parsed:MyJlmParsed={id,series:entry.series,position,activity:kinds.join('・')||'軍事演習',shapes:geo.shapes,geometryUncertain:geo.uncertain,periods:[],timeUncertain:true,window:null,clearanceNm:clearance?+clearance[1]:null};
  if(entry.kind==='amendment'){
   const flat=dated.replace(/\s+/g,' '),m=flat.match(/\bAMENDED TO ([^.]{4,80})\./),rest=/ALL OTHER INFORMATION[^.]*REMAINS? UNCHANGED/.test(flat);
   const s=m&&rest?myJlmSchedule(m[1],entry.postedAt):null;
   return {...parsed,amendedTarget:entry.target,...(s&&!s.timeUncertain?{amendedPeriods:s.periods}:{})};
  }
  const s=myJlmSchedule(dated,entry.postedAt);
- return {...parsed,periods:s.periods,timeUncertain:s.timeUncertain};
+ return {...parsed,periods:s.periods,timeUncertain:s.timeUncertain,window:s.window};
 }
 
 const inWindow=([lat,lon]:Point)=>lat>=MY_JLM_WINDOW.south&&lat<=MY_JLM_WINDOW.north&&lon>=MY_JLM_WINDOW.west&&lon<=MY_JLM_WINDOW.east;
@@ -198,7 +201,7 @@ export function myJlmNotice(p:MyJlmParsed,entry:MyJlmEntry,context:{now:number;c
   validityPeriods:periods,timeUncertain:p.timeUncertain,lifecycleUncertain:false,cancelled:false,purpose:'firing',shapes:p.shapes,
   warnings:[...(p.timeUncertain?['実施日時を読み取れていません。']:[]),...(p.geometryUncertain?['区域の形を確定できないため、座標を点で示しています。']:[])],
   sourceUrl,sourceName:myJlmSource.name,sourceCountry:'MY',maritimeTimeBasis:{zone:'UTC+08:00',disclosure:'原文の日付・時刻はマレーシア時間（UTC+8）です。',sourceUrl},
-  myJlm:{mediaId:entry.mediaId,series:entry.series,position:p.position,activity:p.activity},
+  myJlm:{mediaId:entry.mediaId,series:entry.series,position:p.position,activity:p.activity,window:p.window},
   navareaEvidence:{schemaVersion:2,parserVersion:2,navarea:'MY-NTM',warningIdentity:p.id,contentVersion:context.contentVersion,sourceInForceAt:null,observedInCurrentList:null,publishedAt:entry.postedAt,publishedAtKind:'website-posting',
    bodyFetchedAt:context.now,firstSeenAt:old?.firstSeenAt??context.now,checkedAt:context.now,selfCancelAt:null,selfCancelImmediately:false,cancels:[],cancellationEffects:[],cancellationUncertain:false,
    activityComplete:!p.timeUncertain,geometryUncertain:p.geometryUncertain,kind:'warning',clearanceNm:p.clearanceNm,historyState:'current-publisher-snapshot'}} as unknown as MyJlmNotice;
@@ -216,15 +219,36 @@ async function readCapped(response:Response,cap:number){
  for(;;){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>cap){await reader.cancel();throw new Rejected('サイズ超過');}chunks.push(part.value);}
  const bytes=new Uint8Array(size);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}return bytes;
 }
-/** Cancel and amendment notices apply to notices already read; a cancelled notice keeps no area or times. */
+/** The window of a saved notice: as read, or (older records) as its periods show. */
+export function myJlmWindow(n:MyJlmNotice):MyJlmWindow{
+ if(n.myJlm&&n.myJlm.window!==undefined)return n.myJlm.window;
+ const p=n.validityPeriods||[];if(!p.length||n.timeUncertain)return null;
+ if(p.every(x=>x.precision==='date'))return 'day';
+ const local=(t:number)=>((t+LOCAL)%DAY+DAY)%DAY/MINUTE;
+ const w={from:local(p[0].start),to:local(p[0].start)+(p[0].end-p[0].start)/MINUTE};
+ return p.every(x=>x.precision!=='date'&&local(x.start)===w.from&&(x.end-x.start)/MINUTE===w.to-w.from)?w:null;
+}
+/**
+ * Cancel and amendment notices apply to notices already read; a cancelled
+ * notice keeps no area or times. New dates given as whole days take the
+ * daily window of the notice they amend; when that window is unknown the
+ * days are kept and the times stay uncertain.
+ */
 function applyLifecycle(items:MyJlmNotice[],cancelled:Set<string>,amendments:Record<string,Period[]|null>){
  return items.map(n=>{
   if(cancelled.has(n.id))return {...n,cancelled:true,shapes:[],validityPeriods:[],start:null,end:null,timeUncertain:false,navareaEvidence:{...n.navareaEvidence,activityComplete:false}};
   if(!Object.hasOwn(amendments,n.id))return n;
-  const periods=amendments[n.id];
+  const amended=amendments[n.id];
   // An amendment whose new dates could not be read leaves the dates unknown, never the old ones.
-  if(!periods)return {...n,validityPeriods:[],start:null,end:null,timeUncertain:true,lifecycleUncertain:true,navareaEvidence:{...n.navareaEvidence,activityComplete:false},warnings:[...new Set([...n.warnings,'日程の変更を読み取れていません。'])]};
-  return {...n,validityPeriods:periods,start:periods[0].start,end:periods.at(-1)!.end,timeUncertain:false,navareaEvidence:{...n.navareaEvidence,activityComplete:true}};
+  if(!amended||!amended.length)return {...n,validityPeriods:[],start:null,end:null,timeUncertain:true,lifecycleUncertain:true,navareaEvidence:{...n.navareaEvidence,activityComplete:false},warnings:[...new Set([...n.warnings,'日程の変更を読み取れていません。'])]};
+  const w=n.myJlm?.window;
+  let periods:Period[]=amended,known=true;
+  if(amended.every(p=>p.precision==='date')){
+   if(w&&typeof w==='object'){periods=[];for(const p of amended)for(let d=p.start;d<p.end;d+=DAY)periods.push({start:d+w.from*MINUTE,end:d+w.to*MINUTE});}
+   else if(w!=='day')known=false;
+  }
+  return {...n,validityPeriods:periods,start:periods[0].start,end:periods.at(-1)!.end,timeUncertain:!known,navareaEvidence:{...n.navareaEvidence,activityComplete:known},
+   warnings:known?n.warnings:[...new Set([...n.warnings,'変更後の日の時間帯を読み取れていません。'])]};
  });
 }
 
@@ -265,28 +289,33 @@ export async function collectMyJlmSource(source:NavSource,previous:MyJlmRecord,o
  }
  const entries=media.map(classifyMyJlmMedia).filter((e):e is MyJlmEntry=>e!==null);
  for(const e of entries)if(e.kind==='cancel')cancelled.add(myJlmId(e.series,e.number,e.year));
- // Newest first; a notice already read is not read again.
- const queue=entries.filter(e=>e.kind!=='cancel'&&seen[e.mediaId]?.status!=='read'&&(seen[e.mediaId]?.attempts??0)<MAX_ATTEMPTS).sort((a,b)=>b.postedAt-a.postedAt);
+ // Newest first. A notice already read is read again only when its upload
+ // was replaced (the list's modified time changed); a replacement starts a fresh count of attempts.
+ const replaced=(e:MyJlmEntry)=>{const v=seen[e.mediaId];return !!v&&!!e.modified&&v.modified!==undefined&&v.modified!==null&&v.modified!==e.modified;};
+ for(const e of entries){const v=seen[e.mediaId];if(v&&v.status==='read'&&(v.modified===undefined||v.modified===null)&&e.modified)seen[e.mediaId]={...v,modified:e.modified};}
+ const queue=entries.filter(e=>e.kind!=='cancel'&&(replaced(e)||seen[e.mediaId]?.status!=='read'&&(seen[e.mediaId]?.attempts??0)<MAX_ATTEMPTS)).sort((a,b)=>b.postedAt-a.postedAt);
  const extract=options.extract??defaultExtract,fresh:MyJlmNotice[]=[],failures:string[]=[];let read=0;
  for(const e of queue.slice(0,MY_JLM_MAX_PDFS)){
-  const attempts=(seen[e.mediaId]?.attempts??0)+1;
+  const attempts=(replaced(e)?0:seen[e.mediaId]?.attempts??0)+1;
   try{
    const {bytes}=await fetchOnce(e.url,MY_JLM_PDF_BYTES,'application/pdf');
    if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw new Rejected('PDF ではない');
    const digest=await sha256(bytes),parsed=parseMyJlmText(await extract(bytes),e);read++;
    if(e.kind==='amendment'&&parsed.amendedTarget)amendmentRaw[parsed.amendedTarget]=JSON.stringify(parsed.amendedPeriods??null);
    else{const n=myJlmNotice(parsed,e,{now,contentVersion:digest,previous:prior.get(parsed.id)});if(n)fresh.push(n);}
-   seen[e.mediaId]={status:'read',attempts,sha256:digest,at:now};
+   seen[e.mediaId]={status:'read',attempts,sha256:digest,at:now,modified:e.modified};
   }catch(error){
    if(error instanceof Error&&error.name==='MaritimeBudgetDeferred')break;
-   seen[e.mediaId]={status:'failed',attempts,at:now};failures.push(`${e.series} ${e.number}/${e.year}: ${error instanceof Rejected?error.message:'読み取り失敗'}`);
+   seen[e.mediaId]={status:'failed',attempts,at:now,modified:e.modified};failures.push(`${e.series} ${e.number}/${e.year}: ${error instanceof Rejected?error.message:'読み取り失敗'}`);
   }
  }
  const byId=new Map((previous.items as MyJlmNotice[]).map(n=>[n.id,n]));for(const n of fresh)byId.set(n.id,n);
  const amendments=Object.fromEntries(Object.entries(amendmentRaw).map(([k,v])=>[k,JSON.parse(v) as Period[]|null]));
  // Kept while their dates are recent: 90 days after the end, or after posting when undated.
  const keep=[...byId.values()].filter(n=>(n.end??n.issued??0)>now-KEEP_DAYS*DAY);
- const items=applyLifecycle(keep,cancelled,amendments).sort((a,b)=>(b.issued??0)-(a.issued??0));
+ // Older records carry no window; it is read from periods that no earlier amendment has changed.
+ const windowed=keep.map(n=>n.myJlm&&n.myJlm.window===undefined&&!Object.hasOwn(state.amendments,n.id)?{...n,myJlm:{...n.myJlm,window:myJlmWindow(n)}}:n);
+ const items=applyLifecycle(windowed,cancelled,amendments).sort((a,b)=>(b.issued??0)-(a.issued??0));
  // Only seen-records of uploads still in the listing window (and recent failures) are kept.
  const listed=new Set(media.map(m=>String(m.id)));
  const keptSeen=Object.fromEntries(Object.entries(seen).filter(([k,v])=>listed.has(k)||v.at>now-KEEP_DAYS*DAY));
