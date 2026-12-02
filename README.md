@@ -91,6 +91,24 @@ node archive/rebuild.mjs --dir ../archive --all --check
 
 `--at` はその時刻に表示されていた時点（その時刻以前で最新の `buildAt`）を選びます。
 
+## 公開データの採点（`quality` ブランチ）
+
+1 日 1 回、公開中のスナップショットを採点し、`quality` ブランチに書きます（`.github/workflows/quality.yml`、`quality/run.mjs`）。正解の要らない確かめで、外れは「候補」です。画面には出さず、採点が失敗しても公開は止まりません。
+
+| 項目 | 内容 |
+| --- | --- |
+| 実行 | 毎日 UTC 2:29（日本時間 11:29）と手動。並行制御は `notam-quality`（収集とは別）、10 分で打ち切り |
+| 取得 | 記録（`archive`）と同じ部品で `manifest.json` が指すスナップショットを取り、`sha256` が一致したものだけを採点します。取得・確かめに失敗した回は `quality` ブランチを書きません |
+| 区域（`quality/notam-area.mjs`） | I1 E欄に3点以上の座標があるのにQ行の概略だけ／I2 描いた区域の重心がQ行の中心から（半径＋max(50 km, 半径)）以上／I3 空域名から描いた区域の重心がQ行の円の外／I4 多角形の自己交差・面積0・頂点2個以下／I5 番号付きの区域の数と描いた区域の数の食い違い |
+| 訳（`quality/notam-ja.mjs`） | A2 既知の誤訳の型（`quality/bad-patterns.json`）／A3 要点に普通の英単語（`quality/common-words.txt`）が残る項目の割合／A4 本文の滑走路・周波数が要点に無いもの |
+| 検品済み | `quality/reviewed-area.json`。区域の候補を見て「正しい」としたものは、本文の `sha256` が同じ間は数えません |
+| 出力 | `latest.json`、`days/YYYY-MM-DD.json`（日本時間の日）、`history.csv`（1日1行） |
+| 知らせる | `state` を `warn` にします：未検品の I1・I3 が1件以上、未検品の I2・I4・I5 が前日より5件以上増えた、A2 が1件以上、A3 が直近14日の中央値より3ポイント以上高い |
+
+```sh
+node quality/run.mjs --dir ../quality   # 手元で採点（../quality に書く）
+```
+
 ## 安全性
 
 - 認証情報はGitHub Secretsだけに置き、コード・ログ・出力には含めません。
