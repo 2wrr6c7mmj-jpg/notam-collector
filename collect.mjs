@@ -16,6 +16,7 @@ import {batchCodes} from './site/lib/locations.ts';
 import {navSources} from './site/lib/nav-sources.ts';
 import {nmsPayload, nmsSummary, refreshCode} from './site/lib/nms-store.ts';
 import {navPayload, refreshNavSource, finishPendingHydropac} from './site/lib/nav-store.ts';
+import {readHydropacMirror} from './tools/hydropac-mirror.mjs';
 
 const {values: args} = parseArgs({options: {
   db: {type: 'string', default: 'state/notam.sqlite'},
@@ -26,6 +27,8 @@ const {values: args} = parseArgs({options: {
   codes: {type: 'string'},
   sources: {type: 'string'},
   'deadline-minutes': {type: 'string', default: '50'},
+  // Directory holding the scheduled job's copy of the HYDROPAC list, used only when direct reads fail.
+  'hydropac-mirror': {type: 'string'},
 }});
 
 const started = Date.now(), deadline = started + Number(args['deadline-minutes']) * 60000;
@@ -102,10 +105,10 @@ if (!args['export-only'] && !args['only-notam']) {
   // five minutes after its first), so a brief DNS failure can clear.
   if (ids.includes('nga-hydropac')) {
     try {
-      const result = await finishPendingHydropac(DB, globalThis.fetch, {deadline});
+      const result = await finishPendingHydropac(DB, globalThis.fetch, {deadline, mirror: readHydropacMirror(args['hydropac-mirror'])});
       if (result) {
         const s = result.status;
-        report.nav['nga-hydropac'] = {state: s.state, count: s.count, fetchedAt: s.fetchedAt, detail: s.state === 'ok' ? undefined : s.detail};
+        report.nav['nga-hydropac'] = {state: s.state, count: s.count, fetchedAt: s.fetchedAt, detail: s.state === 'ok' ? undefined : s.detail, ...(result.hydropac?.via ? {via: result.hydropac.via} : {})};
         log('nav-retry', {id: 'nga-hydropac', ...report.nav['nga-hydropac']});
       }
     } catch (error) { log('nav-retry', {id: 'nga-hydropac', state: 'exception', detail: String(error?.message || error).slice(0, 200)}); }

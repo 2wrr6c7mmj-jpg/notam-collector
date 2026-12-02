@@ -67,6 +67,15 @@ jobs:
           git show FETCH_HEAD:public/api/tw-firing-ledger.json > state/tw-firing-ledger.json 2>/dev/null \
             && node -e 'JSON.parse(require("fs").readFileSync("state/tw-firing-ledger.json", "utf8")).notices.constructor' \
             || cp taiwan-notice/ledger-seed.json state/tw-firing-ledger.json
+          # The HYDROPAC copy kept by hydropac-mirror.yml, read through git like
+          # the saved state (no further network address for the collector).
+          # The collector uses it only when its own requests fail.
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror >/dev/null 2>&1 \
+             && git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror; then
+            mkdir -p state/hydropac-mirror
+            git show FETCH_HEAD:DailyMemPAC.txt > state/hydropac-mirror/DailyMemPAC.txt 2>/dev/null || rm -f state/hydropac-mirror/DailyMemPAC.txt
+            git show FETCH_HEAD:meta.json > state/hydropac-mirror/meta.json 2>/dev/null || rm -f state/hydropac-mirror/meta.json
+          fi
       - name: Run tests
         if: env.SKIP != '1'
         run: npm test
@@ -89,7 +98,7 @@ jobs:
           # Likewise MY_JLM=off stops the Malaysia NTM source (site/lib/nav-my-jlm.ts).
           MY_JLM: ${{ vars.MY_JLM }}
         run: |
-          set -- --db state/notam.sqlite --out public --deadline-minutes 45
+          set -- --db state/notam.sqlite --out public --deadline-minutes 45 --hydropac-mirror state/hydropac-mirror
           [ -n "$INPUT_CODES" ] && set -- "$@" --codes "$INPUT_CODES"
           [ -n "$INPUT_SOURCES" ] && set -- "$@" --sources "$INPUT_SOURCES"
           npm run collect -- "$@"

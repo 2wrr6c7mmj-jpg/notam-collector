@@ -1,0 +1,64 @@
+name: Keep a copy of the HYDROPAC list
+run-name: hydropac-mirror-${{ github.event_name }}
+# msi.nga.mil's name resolution is down most of the day. Every 20 minutes this
+# job tries it for a few minutes and, when it resolves, reads the in-force
+# list once (tools/hydropac-mirror.mjs, at most MAX_ATTEMPTS_PER_CYCLE attempts
+# per day of the list, none after a successful read). A changed list is kept
+# on the hydropac-mirror branch, which only this job writes. The collector
+# reads that copy when its own requests fail.
+# Set the repository variable NGA_HYDROPAC to "off" to stop this job too.
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hydropac-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: vars.NGA_HYDROPAC != 'off'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned dependencies
+        run: npm install --no-audit --no-fund --no-package-lock
+      - name: Check out the copy
+        run: |
+          set -e
+          work="$RUNNER_TEMP/mirror"
+          mkdir -p "$work" && cd "$work"
+          git init -q -b hydropac-mirror
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror >/dev/null 2>&1; then
+            git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror
+            git checkout -q -B hydropac-mirror FETCH_HEAD
+          fi
+          echo "MIRROR_DIR=$work" >> "$GITHUB_ENV"
+      - name: Read the list once name resolution works
+        env:
+          NGA_HYDROPAC: ${{ vars.NGA_HYDROPAC }}
+        run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs tools/hydropac-mirror.mjs --dir "$MIRROR_DIR" --minutes 4 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Commit a changed copy or attempt count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          cd "$MIRROR_DIR"
+          if [ -z "$(git status --porcelain)" ]; then echo "Nothing changed."; exit 0; fi
+          cat > README.md <<'EOF'
+          Written by the hydropac-mirror workflow only. DailyMemPAC.txt is the NGA
+          HYDROPAC in-force list as read (US government work), meta.json its address,
+          fetch time and hash, attempts.json the requests made for the day of the list.
+          EOF
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git add -A
+          git commit -q -m "HYDROPAC copy $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:hydropac-mirror

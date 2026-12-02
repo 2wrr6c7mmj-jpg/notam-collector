@@ -1,6 +1,6 @@
 import {collectionProgress,withCollectionProgress} from './nav-collection-progress';
 import {collectMyJlmSource,projectMyJlmPublicRecord,myJlmCollectionEnabled,stoppedMyJlm,type MyJlmRecord} from './nav-my-jlm';
-import {collectHydropacSource,retryHydropacSource,projectHydropacPublicRecord,hydropacCollectionEnabled,stoppedHydropac,hydropacSource,HYDROPAC_RETRY_DELAY_MS,type HydropacRecord} from './nga-hydropac';
+import {collectHydropacSource,retryHydropacSource,useHydropacMirror,type HydropacMirror,projectHydropacPublicRecord,hydropacCollectionEnabled,stoppedHydropac,hydropacSource,HYDROPAC_RETRY_DELAY_MS,type HydropacRecord} from './nga-hydropac';
 import {collectNavareaSource,reconcileNavarea,projectNavareaPublicNotice,projectNavareaPublicRecord,type NavareaRecord,type NavareaNotice} from './navarea-pacific';
 import {readPrivateNavSources,writePrivateNavSource} from './nav-private-source-store';
 import {publicFactNotice} from './nav-facts-only';
@@ -317,15 +317,20 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
 /**
  * The second HYDROPAC request, run by the collector after every other source
  * is done, at least HYDROPAC_RETRY_DELAY_MS after the first, and only if that
- * still ends a minute before the collection's deadline. Returns null when
- * nothing was pending.
+ * still ends a minute before the collection's deadline. If the list still
+ * could not be read, the mirror job's copy (when given, under 48 hours old)
+ * is used instead. Returns null when nothing was pending.
  */
-export async function finishPendingHydropac(db:D1Database,fetcher:typeof fetch,options:{deadline:number;pause?:(ms:number)=>Promise<void>;clock?:()=>number}){
+export async function finishPendingHydropac(db:D1Database,fetcher:typeof fetch,options:{deadline:number;pause?:(ms:number)=>Promise<void>;clock?:()=>number;mirror?:HydropacMirror|null}){
  const clock=options.clock??Date.now,pause=options.pause??(ms=>new Promise<void>(r=>setTimeout(r,ms)));
  const catalog=getNavSources();if(!catalog.some(s=>s.id===hydropacSource.id))return null;
  const load=async()=>(await records(db,[hydropacSource]))[0] as HydropacRecord;
  const pending=(await load()).hydropacRetry;if(!pending)return null;
- const save=async(previous:HydropacRecord,next:HydropacRecord,at:number)=>{const data=withCollectionProgress(previous,next,at);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(hydropacSource.id, JSON.stringify(data)).run();return data;};
+ const save=async(previous:HydropacRecord,next:HydropacRecord,at:number)=>{
+  // The copy is read only when the direct requests failed.
+  const copied=next.status.state==='error'?await useHydropacMirror(hydropacSource,next,options.mirror??null,at):null;
+  const data=withCollectionProgress(previous,copied??next,at);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(hydropacSource.id, JSON.stringify(data)).run();return data;
+ };
  const wait=Math.max(0,pending.at+HYDROPAC_RETRY_DELAY_MS-clock());
  if(clock()+wait+60000>options.deadline){const previous=await load();const {hydropacRetry:_,...rest}=previous;return save(previous,{...rest,status:{...previous.status,detail:previous.status.detail.replace('収集の最後にもう一度取りに行きます。','')}},clock());}
  if(wait)await pause(wait);

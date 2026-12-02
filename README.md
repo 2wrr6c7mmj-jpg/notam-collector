@@ -46,8 +46,9 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 | 項目 | 内容 |
 | --- | --- |
 | 取得 | 前回答えた URL（初めは通常の一覧の URL）を取り、失敗したら、ほかの取得元がすべて終わった後（最初から 5 分以上あけて）にもう一度取ります。2 回目は、503・保守ページなどの応答の後なら別の URL、名前解決・接続の失敗の後なら同じ URL です。1 回に最大 2 リクエストで、ほかの取得元の取得量の枠とは別に数えます |
-| 失敗したとき | 前回の内容を残します |
-| 止めるとき | リポジトリの変数 `NGA_HYDROPAC` を `off` にする（Settings → Secrets and variables → Actions → Variables）か、`HYDROPAC_COLLECTION_ENABLED` を `false` にします。取得をせず、HYDROPAC を 0 件として出し、次の公開で NOTAM Watch から消えます。変数を消すと再開します |
+| 失敗したとき | 2 回とも失敗したら、一覧の写し（下記）が 48 時間以内のものならそれを使います。使えなければ前回の内容を残します |
+| 一覧の写し | `msi.nga.mil` の名前解決は 1 日の大半で失敗し、短い時間だけ通ります。`hydropac-mirror.yml` が 20 分おきに数分間、間を置いて名前解決を試し、通ったら一覧を 1 回取ります（第一 → 予備）。収集と同じ検査（見出し、時点が前回より新しいか同じ、保守ページでない、512 KiB まで）を通ったものだけを、原文のまま取得時刻・URL・ハッシュを付けて `hydropac-mirror` ブランチに置きます。変わっていなければ書き込みません。NGA へのリクエストは一覧の 1 日（14:35Z 起点）あたり最大 6 回の試み（1 回に最大 2 リクエスト）で、取れた日はそれ以上取りません。収集はこのブランチを git で読み（`state/hydropac-mirror/`）、自分の取得が失敗したときだけ使います |
+| 止めるとき | リポジトリの変数 `NGA_HYDROPAC` を `off` にする（Settings → Secrets and variables → Actions → Variables）か、`HYDROPAC_COLLECTION_ENABLED` を `false` にします。取得をせず（一覧の写しのジョブも止まります）、HYDROPAC を 0 件として出し、次の公開で NOTAM Watch から消えます。変数を消すと再開します |
 
 組を `regional-29` に戻して止めてはいけません。`regional-30` が一度公開されると、NOTAM Watch の組立は後退として受け付けず、公開が止まります。
 

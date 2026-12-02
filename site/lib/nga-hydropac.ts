@@ -37,7 +37,7 @@ const WEEKDAYS=['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SAT
 
 export type HydropacEvidence=Omit<NavareaEvidence,'navarea'>&{navarea:'HYDROPAC'};
 export type HydropacNotice=Notice&{navareaEvidence:HydropacEvidence};
-export type HydropacState={schemaVersion:1;asOf:number;url:string;sha256:string;listed:number;inRange:number;unrecognized:number;fetchedAt:number}|{schemaVersion:1;stopped:true;stoppedAt:number};
+export type HydropacState={schemaVersion:1;asOf:number;url:string;sha256:string;listed:number;inRange:number;unrecognized:number;fetchedAt:number;via?:'mirror'}|{schemaVersion:1;stopped:true;stoppedAt:number};
 /**
  * Stop switch. HYDROPAC is stopped by the collector, never by changing the
  * source profile: once regional-30 is published, the assembler cannot read it
@@ -332,6 +332,18 @@ async function readCapped(response:Response,cap:number){
  return new TextDecoder().decode(bytes);
 }
 
+/** A list read now or earlier (fetchedAt), checked the same way either way. */
+async function listRecord(source:NavSource,previous:HydropacRecord,body:string,o:{url:string;fetchedAt:number;now:number;via?:'mirror'}):Promise<HydropacRecord>{
+ const prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
+ const parsed=await parseHydropacList(body,{listUrl:o.url,fetchedAt:o.fetchedAt,now:o.now,previous:previous.items as HydropacNotice[]});
+ if(parsed.asOf>o.now+3*3600000)throw new Rejected('時点が未来');
+ if(prior&&parsed.asOf<prior.asOf)throw new Rejected('前回より古い一覧');
+ const state:HydropacState={schemaVersion:1,asOf:parsed.asOf,url:o.url,sha256:parsed.sha256,listed:parsed.listed,inRange:parsed.items.length,unrecognized:parsed.unrecognized,fetchedAt:o.fetchedAt,...(o.via?{via:o.via}:{})};
+ const asOf=new Date(parsed.asOf).toISOString().slice(0,16).replace('T',' ')+' UTC';
+ const {hydropacRetry:_,...rest}=previous;
+ return {...rest,items:parsed.items,revision:previous.revision,hydropac:state,status:{...source,state:parsed.unrecognized?'partial':'ok',checkedAt:o.now,fetchedAt:o.fetchedAt,count:parsed.items.length,pages:1,
+  detail:`${asOf} 時点の在効警報${parsed.listed}件のうち、南緯5度〜北緯66度・東経99〜180度に座標がある${parsed.items.length}件。${parsed.unrecognized?`番号を読めない見出し${parsed.unrecognized}件。`:''}`}};
+}
 type Attempt={record:HydropacRecord}|{failure:{network:boolean;label:string;deferred?:boolean}};
 /** One request to one address. A transport failure is a network failure; any answer that is not the list is not. */
 async function attempt(source:NavSource,previous:HydropacRecord,url:string,o:{fetcher:typeof fetch;reserve:()=>Promise<number>;now:number}):Promise<Attempt>{
@@ -345,14 +357,7 @@ async function attempt(source:NavSource,previous:HydropacRecord,url:string,o:{fe
   if(response.status!==200){await response.body?.cancel();return {failure:{network:false,label:`HTTP ${response.status}`}};}
   // The body itself decides: a maintenance page is HTML whatever its declared type.
   const body=await readCapped(response,cap);
-  const parsed=await parseHydropacList(body,{listUrl:url,fetchedAt:now,now,previous:previous.items as HydropacNotice[]});
-  if(parsed.asOf>now+3*3600000)throw new Rejected('時点が未来');
-  if(prior&&parsed.asOf<prior.asOf)throw new Rejected('前回より古い一覧');
-  const state:HydropacState={schemaVersion:1,asOf:parsed.asOf,url,sha256:parsed.sha256,listed:parsed.listed,inRange:parsed.items.length,unrecognized:parsed.unrecognized,fetchedAt:now};
-  const asOf=new Date(parsed.asOf).toISOString().slice(0,16).replace('T',' ')+' UTC';
-  const {hydropacRetry:_,...rest}=previous;
-  return {record:{...rest,items:parsed.items,revision:previous.revision,hydropac:state,status:{...source,state:parsed.unrecognized?'partial':'ok',checkedAt:now,fetchedAt:now,count:parsed.items.length,pages:1,
-   detail:`${asOf} 時点の在効警報${parsed.listed}件のうち、南緯5度〜北緯66度・東経99〜180度に座標がある${parsed.items.length}件。${parsed.unrecognized?`番号を読めない見出し${parsed.unrecognized}件。`:''}`}}};
+  return {record:await listRecord(source,previous,body,{url,fetchedAt:now,now})};
  }catch(error){
   if(error instanceof Error&&error.name==='MaritimeBudgetDeferred')return {failure:{network:false,label:'取得量の上限で保留',deferred:true}};
   // A connection cut while the body is read is still a network failure.
@@ -399,6 +404,26 @@ export async function retryHydropacSource(source:NavSource,previous:HydropacReco
  const result=await attempt(source,previous,r.url,{fetcher:options.fetcher,reserve:async()=>{if(spent)throw Object.assign(new Error('HYDROPAC retry spent'),{name:'MaritimeBudgetDeferred'});spent=true;return HYDROPAC_MAX_BYTES;},now});
  if('record' in result)return result.record;
  return failed(source,previous,now,[r.first,`${Math.round((now-r.at)/60000)}分後に${result.failure.label}`],false);
+}
+
+/** A copy of the list kept by the scheduled mirror job (tools/hydropac-mirror.mjs). */
+export type HydropacMirror={text:string;meta:{schemaVersion:1;url:string;fetchedAt:number;asOf:number;sha256:string;bytes:number}};
+/** Copies older than this are not used. */
+export const HYDROPAC_MIRROR_MAX_AGE_MS=48*3600000;
+/**
+ * When the direct requests failed, use the mirror job's copy of the list: the
+ * same checks as a direct read, plus its hash, an NGA address, an age under
+ * 48 hours, and a fetch time not before the one already published (source
+ * clocks never go back). The public wording is that of a direct read; the
+ * record notes via 'mirror'. Returns null when the copy cannot be used.
+ */
+export async function useHydropacMirror(source:NavSource,previous:HydropacRecord,mirror:HydropacMirror|null,now:number):Promise<HydropacRecord|null>{
+ if(!mirror)return null;
+ const m=mirror.meta,bytes=new TextEncoder().encode(mirror.text);
+ if(m?.schemaVersion!==1||!isHydropacUrl(m.url)||!Number.isSafeInteger(m.fetchedAt)||m.fetchedAt>now+60000||now-m.fetchedAt>HYDROPAC_MIRROR_MAX_AGE_MS||bytes.length!==m.bytes||bytes.length>HYDROPAC_MAX_BYTES)return null;
+ if(await sha256(mirror.text)!==m.sha256)return null;
+ if(previous.status.fetchedAt!==null&&m.fetchedAt<previous.status.fetchedAt)return null;
+ try{return await listRecord(source,previous,mirror.text,{url:new URL(m.url).href,fetchedAt:m.fetchedAt,now,via:'mirror'});}catch{return null;}
 }
 
 /** The stopped record: no request, no warnings, fetch time kept so source clocks never go back. */
