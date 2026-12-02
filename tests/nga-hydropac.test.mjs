@@ -233,8 +233,10 @@ test('public facts carry no original text and prove the current membership', asy
 });
 
 test('the active profile adds HYDROPAC to the reviewed regional sources', async () => {
-  assert.equal(MARITIME_SOURCE_PROFILE, 'regional-30');
-  const ids = getNavSources().map(s => s.id);
+  // regional-31 (Malaysia NTM) keeps every regional-30 source.
+  assert.equal(MARITIME_SOURCE_PROFILE, 'regional-31');
+  assert.deepEqual(getNavSources().map(s => s.id).slice(0, 30), getNavSources('regional-30').map(s => s.id));
+  const ids = getNavSources('regional-30').map(s => s.id);
   assert.equal(ids.length, 30);
   assert.deepEqual(ids.slice(0, 29), getNavSources('regional-29').map(s => s.id));
   assert.equal(ids[29], 'nga-hydropac');
@@ -244,8 +246,8 @@ test('the active profile adds HYDROPAC to the reviewed regional sources', async 
   const data = await refreshNavSource(db, 'nga-hydropac', fetcher, true);
   assert.equal(data.status.state, 'ok');
   const payload = await navPayload(db);
-  assert.deepEqual(payload.maritimeContract, {schemaVersion: 1, profile: 'regional-30'});
-  assert.equal(payload.sources.length, 30);
+  assert.deepEqual(payload.maritimeContract, {schemaVersion: 1, profile: 'regional-31'});
+  assert.equal(payload.sources.length, 31);
   const row = payload.sources.find(s => s.id === 'nga-hydropac');
   assert.equal(row.count, 27);
   assert.equal(row.collection.entries.length, 27);
@@ -306,8 +308,8 @@ test('stopping HYDROPAC keeps the profile, makes no request and empties the sour
     if (saved === undefined) delete process.env.NGA_HYDROPAC; else process.env.NGA_HYDROPAC = saved;
   }
   const payload = await navPayload(db);
-  assert.equal(payload.maritimeContract.profile, 'regional-30');
-  assert.equal(payload.sources.length, 30);
+  assert.equal(payload.maritimeContract.profile, 'regional-31');
+  assert.equal(payload.sources.length, 31);
   const row = payload.sources.find(s => s.id === 'nga-hydropac');
   assert.equal(row.state, 'partial');
   assert.equal(row.count, 0);
