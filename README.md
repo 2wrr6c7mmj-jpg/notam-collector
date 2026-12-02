@@ -45,7 +45,7 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 
 | 項目 | 内容 |
 | --- | --- |
-| 取得 | 通常の一覧の URL、失敗したら保守中の URL。名前解決・接続の一時失敗のときだけ 15 秒おいて 1 回だけ再試行します。1 回に最大 3 リクエストで、ほかの取得元の取得量の枠とは別に数えます |
+| 取得 | 通常の一覧の URL、失敗したら保守中の URL。第一が失敗したら 15 秒おいて予備を取ります。1 回に最大 2 リクエストで、ほかの取得元の取得量の枠とは別に数えます |
 | 失敗したとき | 前回の内容を残します |
 | 止めるとき | リポジトリの変数 `NGA_HYDROPAC` を `off` にする（Settings → Secrets and variables → Actions → Variables）か、`HYDROPAC_COLLECTION_ENABLED` を `false` にします。取得をせず、HYDROPAC を 0 件として出し、次の公開で NOTAM Watch から消えます。変数を消すと再開します |
 

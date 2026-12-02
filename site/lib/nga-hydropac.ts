@@ -23,16 +23,12 @@ export const hydropacSource:NavSource={id:'nga-hydropac',name:'NGA HYDROPAC',reg
 export const HYDROPAC_WINDOW={south:-5,north:66,west:99,east:180} as const;
 export const HYDROPAC_MAX_BYTES=512*1024;
 const REQUEST_MS=15000,DAY=86400000,MINUTE=60000;
-/** Pause before the one retry after a transient name-resolution or connection failure. */
-export const HYDROPAC_RETRY_MS=15000;
-const TRANSIENT=new Set(['EAI_AGAIN','ECONNRESET','ETIMEDOUT','ECONNREFUSED','EPIPE','ENETUNREACH','EHOSTUNREACH','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT']);
-/** A failure of the network path itself (DNS, connect, reset, timeout), never an HTTP answer. */
-export function isTransientFetchError(error:unknown):boolean{
- for(let e=error as {name?:string;code?:string;cause?:unknown}|undefined,depth=0;e&&depth<4;e=e.cause as typeof e,depth++){
-  if(e.name==='TimeoutError'||e.name==='ConnectTimeoutError'||(typeof e.code==='string'&&TRANSIENT.has(e.code)))return true;
- }
- return false;
-}
+/**
+ * Pause before the fallback address when the primary one failed for any
+ * reason. A brief DNS or connection failure then has time to clear instead of
+ * hitting both addresses at once.
+ */
+export const HYDROPAC_FALLBACK_PAUSE_MS=15000;
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 const MON='(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)';
 const WEEKDAYS=['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
@@ -342,17 +338,16 @@ export async function collectHydropacSource(source:NavSource,previous:HydropacRe
  if(source.id!==hydropacSource.id||source.url!==hydropacSource.url)throw Error('Unverified HYDROPAC source');
  if(options.enabled===false)return stoppedHydropac(source,previous,now);
  const prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
- // Each address once; one retry in all, after a pause, for a transient
- // network failure only (three requests at most). HTTP answers are final.
- const queue=[...HYDROPAC_URLS],pause=options.pause??(ms=>new Promise<void>(r=>setTimeout(r,ms)));let retried=false;
- const transient=async(url:string,label:string)=>{failures.push(label);if(!retried){retried=true;await pause(HYDROPAC_RETRY_MS);queue.unshift(url);}};
- while(queue.length){
-  const url=queue.shift()!;
+ // Each address once, two requests at most. After any failure of the primary
+ // address, wait before the fallback; nothing is retried after the fallback.
+ const pause=options.pause??(ms=>new Promise<void>(r=>setTimeout(r,ms)));
+ for(const [attempt,url] of HYDROPAC_URLS.entries()){
+  if(attempt>0)await pause(HYDROPAC_FALLBACK_PAUSE_MS);
   let response:Response;
   try{
    const cap=await options.budget.reserve('listing',HYDROPAC_MAX_BYTES);
    try{response=await options.fetcher(url,{method:'GET',redirect:'manual',headers:{Accept:'text/plain'},signal:AbortSignal.timeout(REQUEST_MS)});}
-   catch(error){if(isTransientFetchError(error))await transient(url,'接続の一時失敗');else failures.push('接続失敗');continue;}
+   catch{failures.push('接続失敗');continue;}
    if(response.url&&response.url!==url){await response.body?.cancel();failures.push('転送');continue;}
    if(response.status!==200){await response.body?.cancel();failures.push(`HTTP ${response.status}`);continue;}
    // The body itself decides: a maintenance page is HTML whatever its declared type.
@@ -366,7 +361,6 @@ export async function collectHydropacSource(source:NavSource,previous:HydropacRe
     detail:`${asOf} 時点の在効警報${parsed.listed}件のうち、南緯5度〜北緯66度・東経99〜180度に座標がある${parsed.items.length}件。${parsed.unrecognized?`番号を読めない見出し${parsed.unrecognized}件。`:''}`}};
   }catch(error){
    if(error instanceof Error&&error.name==='MaritimeBudgetDeferred'){failures.push('取得量の上限で保留');break;}
-   if(isTransientFetchError(error)){await transient(url,'受信の一時失敗');continue;}
    failures.push(error instanceof Rejected?error.message:'一覧の形式を確認できない');
   }
  }

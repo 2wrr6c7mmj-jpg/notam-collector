@@ -266,7 +266,7 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
   if(Number.isFinite(retryAfter)&&retryAfter>now){if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   const cooldown = (previous.continuation || previous.pendingArticles?.length || previous.retryArticles?.length) ? 30000 : force ? 120000 : HOUR;
   if (previous.revision === REVISION && previous.status.checkedAt && now - previous.status.checkedAt < cooldown) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
-  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:catalog[index].parser==='nga-hydropac'?75000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
+  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:catalog[index].parser==='nga-hydropac'?60000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   try {
     if(catalog[index].regionalPageLimit===2){
       const shared=invocation||maritimeInvocationBudget();
@@ -293,7 +293,7 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
       const save=async(collected:HydropacRecord)=>{const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(data)).run();return data;};
       // Stopped: no admission and no request.
       if(!hydropacCollectionEnabled())return await save(stoppedHydropac(source,previous as HydropacRecord,now));
-      // Its own three-request allowance; the NAVAREA envelope is untouched.
+      // Its own two-request allowance; the NAVAREA envelope is untouched.
       const admission=await admitHydropacCollection(db,now);
       if(!admission.admitted)return {...previous,status:{...previous.status,state:'partial' as const,detail:`新規取得の2時間間隔で待機中。次回受付 ${new Date(admission.nextAllowedAt).toISOString()}。保存済み資料を保持。`}};
       try{const collected=await collectHydropacSource(source,previous as HydropacRecord,{fetcher,budget:admission.budget,now});const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(data)).run();return data;}finally{admission.budget.finish();}
