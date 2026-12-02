@@ -38,10 +38,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NGA_HYDROPAC: ${{ vars.NGA_HYDROPAC }}
         run: node tools/collect-clock.mjs run
-      # Also after a failed clock (too many API failures), so the chain goes on;
-      # not after a cancelled one, so cancelling the run still stops the chain.
+      # Also after a failed clock (too many API failures, rate limits), so the
+      # chain goes on; not after a cancelled one, so cancelling the run still
+      # stops the chain, and not after a refused token (CLOCK_REFUSED), which
+      # would refuse the next run again within a minute.
       - name: Hand over to the next run
-        if: ${{ !cancelled() && vars.COLLECT_RELAY != 'off' }}
+        if: ${{ !cancelled() && env.CLOCK_REFUSED != '1' && vars.COLLECT_RELAY != 'off' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/collect-clock.mjs handover

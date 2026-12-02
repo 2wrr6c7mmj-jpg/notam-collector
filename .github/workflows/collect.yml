@@ -186,6 +186,8 @@ jobs:
   clock:
     needs: collect
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && vars.COLLECT_RELAY != 'off' }}
+    # Whatever fails here (checkout, setup, the start), the collection's run is not failed.
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

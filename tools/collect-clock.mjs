@@ -14,6 +14,7 @@
 //   node tools/collect-clock.mjs run       (GH_TOKEN, GITHUB_REPOSITORY)
 //   node tools/collect-clock.mjs handover
 //   node tools/collect-clock.mjs kick      (from collect.yml)
+import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const MINUTE = 60000, HOUR = 60 * MINUTE;
@@ -128,13 +129,29 @@ export async function handover({gh, self, log = console.log}) {
   return true;
 }
 
+/**
+ * The `run` command. Returns the exit code. A refused token writes
+ * CLOCK_REFUSED=1 to $GITHUB_ENV, so the handover step does not start a next
+ * run that would be refused again a minute later; a run that failed only on
+ * rate limits still hands over.
+ */
+export async function clockCommand({gh, env = process.env, log = console.log, run = runClock}) {
+  try {
+    const counts = await run({gh, runMs: Number(env.RUN_MINUTES || 330) * MINUTE, mirror: String(env.NGA_HYDROPAC || '').trim().toLowerCase() !== 'off', log});
+    log(`::notice title=collection clock::collection started ${counts.collections} times, copy job ${counts.mirrors} times, failures ${counts.failures}`);
+    if (counts.failures > 20) { log('::error title=collection clock::too many failures'); return 1; }
+    return 0;
+  } catch (error) {
+    if (!error?.refused) throw error;
+    if (env.GITHUB_ENV) appendFileSync(env.GITHUB_ENV, 'CLOCK_REFUSED=1\n');
+    log(`::error title=collection clock::${error.message}: the token was refused; no handover`);
+    return 1;
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const gh = github({token: process.env.GH_TOKEN, repo: process.env.GITHUB_REPOSITORY, api: process.env.GITHUB_API_URL || 'https://api.github.com'});
   if (process.argv[2] === 'handover') await handover({gh, self: process.env.GITHUB_RUN_ID});
   else if (process.argv[2] === 'kick') await kick({gh});
-  else {
-    const counts = await runClock({gh, runMs: Number(process.env.RUN_MINUTES || 330) * MINUTE, mirror: String(process.env.NGA_HYDROPAC || '').trim().toLowerCase() !== 'off'});
-    console.log(`::notice title=collection clock::collection started ${counts.collections} times, copy job ${counts.mirrors} times, failures ${counts.failures}`);
-    if (counts.failures > 20) { console.log('::error title=collection clock::too many failures'); process.exit(1); }
-  }
+  else process.exitCode = await clockCommand({gh});
 }
