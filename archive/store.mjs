@@ -42,9 +42,17 @@ const FRAME_KEY = '$frame';
 
 const sha256 = data => createHash('sha256').update(data).digest('hex');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-function writeFile(file, data) {
+/** Paths read from the archive's own files: plain relative paths only. */
+export const safePath = rel =>
+  typeof rel === 'string' && /^[\w./-]+$/.test(rel) && !rel.startsWith('/') && !rel.split('/').includes('..');
+export function inArchive(dir, rel) {
+  if (!safePath(rel)) throw new Error(`unexpected path in the archive: ${rel}`);
+  return path.join(dir, ROOT, rel);
+}
+// Points and entry files are written once: `once` refuses to replace a file.
+function writeFile(file, data, {once = false} = {}) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
-  fs.writeFileSync(file, data);
+  fs.writeFileSync(file, data, once ? {flag: 'wx'} : {});
 }
 const stamp = iso => {
   const d = new Date(iso);
@@ -58,7 +66,7 @@ const stamp = iso => {
 
 /** Load one entry file listed by a point, checking its hash. */
 export function loadEntryFile(dir, file) {
-  const packed = fs.readFileSync(path.join(dir, ROOT, file.name));
+  const packed = fs.readFileSync(inArchive(dir, file.name));
   if (sha256(packed) !== file.sha256) throw new Error(`${file.name}: sha256 does not match`);
   const lines = entryLines(gunzipSync(packed).toString('utf8'));
   if (file.lines !== undefined && lines.length !== file.lines)
@@ -67,7 +75,7 @@ export function loadEntryFile(dir, file) {
 }
 
 export function readPoint(dir, pointPath) {
-  return readJson(path.join(dir, ROOT, pointPath));
+  return readJson(inArchive(dir, pointPath));
 }
 
 /** Rebuild the exact snapshot bytes of a point; throws unless the SHA-256 matches. */
@@ -428,7 +436,7 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
   const listed = files.map(f => {
     if (!f.fresh) return prev.files.find(p => p.name === f.name);
     const packed = gzipSync(Buffer.from(f.lines.map(l => l + '\n').join(''), 'utf8'), {level: 9});
-    writeFile(path.join(dir, ROOT, f.name), packed);
+    writeFile(inArchive(dir, f.name), packed, {once: true});
     written += packed.byteLength;
     return {
       name: f.name,
@@ -451,7 +459,7 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     ...point,
   };
   const pointText = JSON.stringify(point) + '\n';
-  writeFile(path.join(dir, ROOT, pointPath), pointText);
+  writeFile(inArchive(dir, pointPath), pointText, {once: true});
   written += Buffer.byteLength(pointText);
   const entry = {buildAt: manifest.buildAt, sha256: manifest.sha256, point: pointPath};
   const index = [...dayIndex(dir, manifest.buildAt), entry].sort((a, b) => a.buildAt.localeCompare(b.buildAt));
@@ -472,7 +480,7 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     readBytes:
       listed.reduce((n, f) => n + f.bytes, 0) +
       Buffer.byteLength(pointText) +
-      (point.delta ? fs.statSync(path.join(dir, ROOT, point.delta.from)).size : 0),
+      (point.delta ? fs.statSync(inArchive(dir, point.delta.from)).size : 0),
     written,
   };
 }

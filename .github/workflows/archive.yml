@@ -59,6 +59,24 @@ jobs:
         env:
           SHA256: ${{ steps.record.outputs.sha256 }}
         run: node archive/rebuild.mjs --dir "$RUNNER_TEMP/archive" --sha256 "$SHA256" --check
+      # Points and entry files are written once. Only latest.json and the day
+      # indexes may change; every other path in the commit must be new.
+      - name: Stage, and stop unless every other change is a new file
+        if: steps.record.outputs.recorded == 'true'
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/archive"
+          git add --sparse -A
+          git diff --cached --name-status
+          bad=$(git diff --cached --name-status --no-renames | awk '
+            $1 == "A" { next }
+            $1 == "M" && ($2 == "v1/latest.json" || $2 ~ /^v1\/index\//) { next }
+            { print }')
+          if [ -n "$bad" ]; then
+            echo "::error::The archive may only gain files; these changes are refused:"
+            echo "$bad"
+            exit 1
+          fi
       - name: Commit and push (append only)
         if: steps.record.outputs.recorded == 'true'
         env:
@@ -69,7 +87,6 @@ jobs:
           cd "$RUNNER_TEMP/archive"
           git config user.name "notam-collector"
           git config user.email "notam-collector@users.noreply.github.com"
-          git add --sparse -A
           git commit -q -m "Snapshot ${BUILD_AT}"
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:archive
           echo "Pushed $(git rev-parse --short HEAD) to archive."

@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
-import {ROOT, latest, pointAt, pointBySha, rebuild} from './store.mjs';
+import {ROOT, inArchive, latest, pointAt, pointBySha, rebuild} from './store.mjs';
 
 const {values} = parseArgs({
   options: {
@@ -40,6 +40,7 @@ if (values.all) {
   targets = [hit];
 }
 for (const target of targets) {
+  inArchive(values.dir, target.point); // a plain relative path, or stop
   const {point, bytes} = rebuild(values.dir, target.point);
   console.log(
     `${point.buildAt} ${point.sha256} ${bytes.byteLength} bytes from ${point.files.length + 1} files: sha256 matches`,
