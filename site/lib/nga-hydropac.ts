@@ -23,6 +23,12 @@ export const hydropacSource:NavSource={id:'nga-hydropac',name:'NGA HYDROPAC',reg
 export const HYDROPAC_WINDOW={south:-5,north:66,west:99,east:180} as const;
 export const HYDROPAC_MAX_BYTES=512*1024;
 const REQUEST_MS=15000,DAY=86400000,MINUTE=60000;
+/**
+ * Pause before the fallback address when the primary one failed for any
+ * reason. A brief DNS or connection failure then has time to clear instead of
+ * hitting both addresses at once.
+ */
+export const HYDROPAC_FALLBACK_PAUSE_MS=15000;
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 const MON='(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)';
 const WEEKDAYS=['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
@@ -327,12 +333,16 @@ async function readCapped(response:Response,cap:number){
  * At most two requests: the published list, then the address NGA serves while
  * its site is under maintenance. A failure keeps the previous record.
  */
-export async function collectHydropacSource(source:NavSource,previous:HydropacRecord,options:{fetcher:typeof fetch;budget:NavRequestBudget;now?:number;enabled?:boolean}):Promise<HydropacRecord>{
+export async function collectHydropacSource(source:NavSource,previous:HydropacRecord,options:{fetcher:typeof fetch;budget:NavRequestBudget;now?:number;enabled?:boolean;pause?:(ms:number)=>Promise<void>}):Promise<HydropacRecord>{
  const now=options.now??Date.now(),failures:string[]=[];
  if(source.id!==hydropacSource.id||source.url!==hydropacSource.url)throw Error('Unverified HYDROPAC source');
  if(options.enabled===false)return stoppedHydropac(source,previous,now);
  const prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
- for(const url of HYDROPAC_URLS){
+ // Each address once, two requests at most. After any failure of the primary
+ // address, wait before the fallback; nothing is retried after the fallback.
+ const pause=options.pause??(ms=>new Promise<void>(r=>setTimeout(r,ms)));
+ for(const [attempt,url] of HYDROPAC_URLS.entries()){
+  if(attempt>0)await pause(HYDROPAC_FALLBACK_PAUSE_MS);
   let response:Response;
   try{
    const cap=await options.budget.reserve('listing',HYDROPAC_MAX_BYTES);

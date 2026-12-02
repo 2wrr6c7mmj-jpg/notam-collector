@@ -266,7 +266,7 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
   if(Number.isFinite(retryAfter)&&retryAfter>now){if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   const cooldown = (previous.continuation || previous.pendingArticles?.length || previous.retryArticles?.length) ? 30000 : force ? 120000 : HOUR;
   if (previous.revision === REVISION && previous.status.checkedAt && now - previous.status.checkedAt < cooldown) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
-  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
+  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:catalog[index].parser==='nga-hydropac'?60000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   try {
     if(catalog[index].regionalPageLimit===2){
       const shared=invocation||maritimeInvocationBudget();

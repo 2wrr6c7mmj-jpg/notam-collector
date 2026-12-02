@@ -7,7 +7,7 @@ import {D1Shim} from '../runtime/d1.mjs';
 import {
   HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL, hydropacSource, isHydropacUrl, isHydropacWarningUrl,
   splitHydropacList, parseHydropacList, hydropacSchedule, hydropacCancellations, hydropacGeometry,
-  collectHydropacSource, projectHydropacPublicRecord, hydropacPurpose, hydropacCollectionEnabled,
+  collectHydropacSource, projectHydropacPublicRecord, hydropacPurpose, hydropacCollectionEnabled, HYDROPAC_FALLBACK_PAUSE_MS,
 } from '../site/lib/nga-hydropac.ts';
 import {admitHydropacCollection} from '../site/lib/nav-collection-budget.ts';
 import {getNavSources, MARITIME_SOURCE_PROFILE} from '../site/lib/nav-sources.ts';
@@ -174,7 +174,7 @@ test('only the two published addresses are requested, at most twice', async () =
   const calls = [];
   const maintenance = async (url, init) => { calls.push([url, init.redirect, Object.keys(init.headers)]); return url === HYDROPAC_PRIMARY_URL ? text('<html>down</html>', 503, 'text/html') : text(LIST); };
   const b = budget();
-  const fallback = await collectHydropacSource(hydropacSource, previous, {fetcher: maintenance, budget: b, now: NOW});
+  const fallback = await collectHydropacSource(hydropacSource, previous, {fetcher: maintenance, budget: b, now: NOW, pause: async () => {}});
   assert.deepEqual(calls.map(c => c[0]), [HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL]);
   assert.ok(calls.every(c => c[1] === 'manual' && c[2].join() === 'Accept'), 'no redirects followed and no identifying headers');
   assert.equal(b.used(), 2);
@@ -184,22 +184,22 @@ test('only the two published addresses are requested, at most twice', async () =
   assert.ok(fallback.items.every(n => n.sourceUrl.startsWith(HYDROPAC_FALLBACK_URL + '#HYDROPAC-')));
 
   calls.length = 0;
-  const primary = await collectHydropacSource(hydropacSource, previous, {fetcher: async (url, init) => { calls.push([url]); return text(LIST); }, budget: budget(), now: NOW});
+  const primary = await collectHydropacSource(hydropacSource, previous, {fetcher: async (url, init) => { calls.push([url]); return text(LIST); }, budget: budget(), now: NOW, pause: async () => {}});
   assert.equal(calls.length, 1, 'the fallback is not requested when the list was read');
   assert.equal(primary.hydropac.url, HYDROPAC_PRIMARY_URL);
 
   // Both fail: the previous record is kept as it was.
-  const failed = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => { throw new TypeError('fetch failed'); }, budget: budget(), now: NOW + 7200000});
+  const failed = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => { throw new TypeError('fetch failed'); }, budget: budget(), now: NOW + 7200000, pause: async () => {}});
   assert.equal(failed.status.state, 'error');
   assert.equal(failed.items, fallback.items);
   assert.equal(failed.hydropac, fallback.hydropac);
   assert.equal(failed.status.fetchedAt, fallback.status.fetchedAt);
 
   // A redirect or an older list is not accepted.
-  const moved = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => new Response(null, {status: 302, headers: {location: 'https://example.com/'}}), budget: budget(), now: NOW});
+  const moved = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => new Response(null, {status: 302, headers: {location: 'https://example.com/'}}), budget: budget(), now: NOW, pause: async () => {}});
   assert.equal(moved.status.state, 'error');
   const older = LIST.replace('011420Z DEC 26', '301420Z NOV 26');
-  const stale = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => text(older), budget: budget(), now: NOW});
+  const stale = await collectHydropacSource(hydropacSource, fallback, {fetcher: async () => text(older), budget: budget(), now: NOW, pause: async () => {}});
   assert.equal(stale.status.state, 'error');
   assert.equal(stale.items, fallback.items);
 
@@ -211,7 +211,7 @@ test('only the two published addresses are requested, at most twice', async () =
 });
 
 test('public facts carry no original text and prove the current membership', async () => {
-  const record = await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW});
+  const record = await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW, pause: async () => {}});
   const pub = projectHydropacPublicRecord(record, NOW);
   assert.equal(pub.items.length, 27);
   assert.deepEqual(pub.status.collection.entries.map(e => e.url), pub.items.map(n => n.sourceUrl));
@@ -240,7 +240,7 @@ test('the active profile adds HYDROPAC to the reviewed regional sources', async 
   assert.equal(ids[29], 'nga-hydropac');
 
   const db = freshDb();
-  const fetcher = async url => url === HYDROPAC_PRIMARY_URL ? text('<html>maintenance</html>', 503, 'text/html') : text(LIST);
+  const fetcher = async () => text(LIST);
   const data = await refreshNavSource(db, 'nga-hydropac', fetcher, true);
   assert.equal(data.status.state, 'ok');
   const payload = await navPayload(db);
@@ -264,7 +264,7 @@ test('caution advice is not a military exercise; coordinates do not cut the word
   assert.equal(hydropacPurpose('1. GUNNERY EXERCISES 2300Z TO 0900Z DAILY 30 NOV THRU 30 DEC. EXERCISE GREAT CAUTION.'), 'firing');
   assert.equal(hydropacPurpose('NAVAL EXERCISES IN AREA BOUND BY'), 'firing');
   for (const id of ['HYDROPAC 3491/2026', 'HYDROPAC 2426/2026']) assert.deepEqual((await byId(id)).hydropacActivities, ['灯火の異常'], id);
-  const pub = projectHydropacPublicRecord({...(await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW}))}, NOW);
+  const pub = projectHydropacPublicRecord({...(await collectHydropacSource(hydropacSource, {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}}, {fetcher: async () => text(LIST), budget: budget(), now: NOW, pause: async () => {}}))}, NOW);
   const light = pub.items.find(n => n.id === 'HYDROPAC 2426/2026');
   assert.equal(light.text, 'HYDROPAC 2426/2026\n海域：BOHOL SEA / PHILIPPINES\n内容：灯火の異常');
   assert.ok(pub.items.every(n => !/確認してください/.test(n.text + n.warnings.join(''))));
@@ -314,4 +314,47 @@ test('stopping HYDROPAC keeps the profile, makes no request and empties the sour
   assert.deepEqual(row.collection.entries, []);
   assert.equal(row.collection.listingScopeComplete, true);
   assert.equal(payload.items.filter(n => n.sourceId === 'nga-hydropac').length, 0);
+});
+
+const netError = code => Object.assign(new TypeError('fetch failed'), {cause: Object.assign(new Error('getaddrinfo ' + code), {code})});
+async function attempt(answers) {
+  const calls = [], pauses = [], b = budget();
+  const fresh = {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}};
+  const record = await collectHydropacSource(hydropacSource, fresh, {
+    fetcher: async url => { calls.push(url === HYDROPAC_PRIMARY_URL ? 'primary' : 'fallback'); const a = answers.shift(); if (a instanceof Error) throw a; return a(); },
+    budget: b, now: NOW, pause: async ms => { pauses.push(ms); },
+  });
+  return {record, calls, pauses, reserved: b.used()};
+}
+
+test('the fallback is requested once, 15 s after any failure of the primary; two requests at most', async () => {
+  assert.equal(HYDROPAC_FALLBACK_PAUSE_MS, 15000);
+  for (const primary of [
+    () => text('<html>down</html>', 503, 'text/html'),
+    () => text('<!DOCTYPE html><html><body>maintenance</body></html>'),
+    () => text('', 404),
+    netError('EAI_AGAIN'),
+    new TypeError('fetch failed'),
+    Object.assign(new Error('aborted'), {name: 'TimeoutError'}),
+  ]) {
+    const r = await attempt([primary, () => text(LIST)]);
+    assert.deepEqual(r.calls, ['primary', 'fallback']);
+    assert.deepEqual(r.pauses, [HYDROPAC_FALLBACK_PAUSE_MS]);
+    assert.equal(r.record.status.state, 'ok');
+    assert.equal(r.record.hydropac.url, HYDROPAC_FALLBACK_URL);
+  }
+});
+
+test('no pause when the primary works; nothing after the fallback', async () => {
+  let r = await attempt([() => text(LIST)]);
+  assert.deepEqual(r.calls, ['primary']);
+  assert.deepEqual(r.pauses, []);
+  assert.equal(r.reserved, 1);
+  r = await attempt([netError('EAI_AGAIN'), netError('EAI_AGAIN'), () => text(LIST)]);
+  assert.deepEqual(r.calls, ['primary', 'fallback']);
+  assert.equal(r.reserved, 2);
+  assert.deepEqual(r.pauses, [HYDROPAC_FALLBACK_PAUSE_MS]);
+  assert.equal(r.record.status.state, 'error', 'the previous record is kept');
+  r = await attempt([() => text('', 503), () => text('', 503), () => text(LIST)]);
+  assert.deepEqual(r.calls, ['primary', 'fallback']);
 });
