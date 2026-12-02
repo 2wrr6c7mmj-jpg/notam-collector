@@ -181,3 +181,29 @@ jobs:
             const t=r.totals||{};
             console.log(`NOTAM ${t.notam} items (${t.notamErrors} code errors), maritime ${t.nav} items (${t.navErrors} source errors), ${Math.round((r.finishedAt-r.startedAt)/1000)}s`);
           ' | tee -a "$GITHUB_STEP_SUMMARY" || true
+  # Picks up a broken clock chain within two hours (collect-clock.yml). A job of
+  # its own: only it has actions: write, and its failure is not the collection's.
+  clock:
+    needs: collect
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && vars.COLLECT_RELAY != 'off' }}
+    # Whatever fails here (checkout, setup, the start), the collection's run is not failed.
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/collect-clock.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start the collection clock if it is not running
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/collect-clock.mjs kick

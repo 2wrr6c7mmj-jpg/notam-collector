@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {lastSlot, collectionDue, runClock, handover, github, COLLECT_DUE, RUN_MS} from '../tools/collect-clock.mjs';
+import {readFileSync} from 'node:fs';
+import {mkdtempSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {lastSlot, collectionDue, runClock, handover, kick, github, clockCommand, COLLECT_DUE, RUN_MS} from '../tools/collect-clock.mjs';
 
 const Z = s => Date.parse(s);
 const MIN = 60000;
@@ -105,4 +109,63 @@ test('the GitHub calls: branch time, runs by status (own run left out), dispatch
   assert.deepEqual(JSON.parse(last[3]), {ref: 'main', inputs: {if_due: 'true'}});
   const refused = github({token: 't', repo: 'o/r', fetcher: async () => new Response('', {status: 403})});
   await assert.rejects(refused.lastCollectionAt(), e => e.refused === true);
+});
+
+test('a rate-limit 403 or 429 is passed over; only a refused token stops the clock', async () => {
+  const answer = (status, headers = {}) => github({token: 't', repo: 'o/r', fetcher: async () => new Response('', {status, headers})});
+  for (const [status, headers] of [[403, {'retry-after': '60'}], [403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 120)}], [429, {}]]) {
+    const e = await answer(status, headers).lastCollectionAt().catch(x => x);
+    assert.equal(e.refused, undefined, `${status} ${JSON.stringify(headers)}`);
+    assert.ok(e.retryAfterMs > 0);
+  }
+  assert.equal((await answer(403).lastCollectionAt().catch(x => x)).refused, true);
+  assert.equal((await answer(401).lastCollectionAt().catch(x => x)).refused, true);
+
+  // The clock waits out the limit and goes on.
+  const start = Z('2026-12-02T10:30:00Z');
+  const f = fakeGitHub(start, {lastCollectionAt: Z('2026-12-02T08:44:00Z')});
+  const real = f.gh.lastCollectionAt, asked = [];
+  let limited = true;
+  f.gh.lastCollectionAt = async () => { asked.push(f.clock()); if (limited) { limited = false; throw Object.assign(new Error('GitHub rate limit (HTTP 403)'), {retryAfterMs: 15 * MIN}); } return real(); };
+  const counts = await runClock({gh: f.gh, clock: f.clock, sleep: f.sleep, runMs: 60 * MIN, log: () => {}});
+  assert.equal(counts.failures, 1);
+  assert.ok(asked[1] - asked[0] >= 15 * MIN, 'the next call waits for Retry-After');
+  assert.equal(f.calls.filter(c => c.workflow === 'collect.yml').length, 1, 'the slot is still started');
+});
+
+test('a collection starts the clock only when none is running or waiting', async () => {
+  const calls = [];
+  assert.equal(await kick({gh: {active: async w => { calls.push(w); return true; }, dispatch: async () => { throw Error('must not start'); }}, log: () => {}}), false);
+  assert.equal(await kick({gh: {active: async () => false, dispatch: async w => calls.push('dispatch ' + w)}, log: () => {}}), true);
+  assert.deepEqual(calls, ['collect-clock.yml', 'dispatch collect-clock.yml']);
+});
+
+test('workflows: the handover runs after a failed clock but not a cancelled one; the kick is a job of its own', () => {
+  const clock = readFileSync(new URL('../.github/workflows/collect-clock.yml', import.meta.url), 'utf8');
+  assert.ok(clock.includes("- name: Hand over to the next run\n        if: ${{ !cancelled() && env.CLOCK_REFUSED != '1' && vars.COLLECT_RELAY != 'off' }}"));
+  const collect = readFileSync(new URL('../.github/workflows/collect.yml', import.meta.url), 'utf8');
+  const [top, job] = collect.split(/\n  clock:\n/);
+  assert.ok(job, 'collect.yml has a clock job');
+  assert.doesNotMatch(top.slice(0, top.indexOf('\njobs:')), /actions:/, 'the collection keeps contents: write only');
+  assert.match(job, /needs: collect/);
+  assert.match(job, /if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' && vars\.COLLECT_RELAY != 'off' \}\}/);
+  assert.match(job, /permissions:\n\s+contents: read\n\s+actions: write/);
+  assert.match(job, /\n    continue-on-error: true\n/, 'the whole job');
+  assert.match(job, /\n        continue-on-error: true\n/, 'and the step');
+  assert.match(job, /node tools\/collect-clock\.mjs kick/);
+});
+
+test('a refused token marks the run so it does not hand over; rate limits still hand over', async () => {
+  const envFile = path.join(mkdtempSync(path.join(tmpdir(), 'cc-')), 'env');
+  writeFileSync(envFile, '');
+  const refused = async () => { throw Object.assign(new Error('GitHub refused (HTTP 403)'), {refused: true}); };
+  assert.equal(await clockCommand({gh: {}, env: {GITHUB_ENV: envFile}, log: () => {}, run: refused}), 1);
+  assert.equal(readFileSync(envFile, 'utf8'), 'CLOCK_REFUSED=1\n');
+  const envFile2 = path.join(mkdtempSync(path.join(tmpdir(), 'cc-')), 'env');
+  writeFileSync(envFile2, '');
+  const limited = async () => ({collections: 0, mirrors: 0, failures: 25});
+  assert.equal(await clockCommand({gh: {}, env: {GITHUB_ENV: envFile2}, log: () => {}, run: limited}), 1, 'failed');
+  assert.equal(readFileSync(envFile2, 'utf8'), '', 'but not marked: the handover runs');
+  assert.equal(await clockCommand({gh: {}, env: {GITHUB_ENV: envFile2}, log: () => {}, run: async () => ({collections: 1, mirrors: 1, failures: 0})}), 0);
+  await assert.rejects(clockCommand({gh: {}, env: {}, log: () => {}, run: async () => { throw new Error('bug'); }}), /bug/);
 });
