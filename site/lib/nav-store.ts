@@ -1,4 +1,5 @@
 import {collectionProgress,withCollectionProgress} from './nav-collection-progress';
+import {collectMyJlmSource,projectMyJlmPublicRecord,myJlmCollectionEnabled,stoppedMyJlm,type MyJlmRecord} from './nav-my-jlm';
 import {collectHydropacSource,projectHydropacPublicRecord,hydropacCollectionEnabled,stoppedHydropac,type HydropacRecord} from './nga-hydropac';
 import {collectNavareaSource,reconcileNavarea,projectNavareaPublicNotice,projectNavareaPublicRecord,type NavareaRecord,type NavareaNotice} from './navarea-pacific';
 import {readPrivateNavSources,writePrivateNavSource} from './nav-private-source-store';
@@ -7,7 +8,7 @@ import {collectTwMoaSource,restoreTwMoaRecord,serializeTwRecord} from './nav-tw-
 import {collectTwMotcSource} from './nav-tw-motc';
 import {reconcileTwVersions,twWithinHistory,twPublicNotice} from './nav-tw-evidence';
 import {selectTwPublicHistory,WINDOWED_TAIWAN_SOURCES} from './nav-tw-public-history';
-import {admitMaritimeCollection,admitHydropacCollection,maritimeInvocationBudget,type NavInvocationBudget} from './nav-collection-budget';
+import {admitMaritimeCollection,admitHydropacCollection,admitMyJlmCollection,maritimeInvocationBudget,type NavInvocationBudget} from './nav-collection-budget';
 import {collectChinaFirstPage,readChinaFirstPageSources,writeChinaFirstPageSource,isChinaFirstPageNotice,projectChinaFirstPageNotice} from './nav-china-first-page';
 import {englishUtcMaritimeAnalysis} from "./nav-english-utc-periods";
 import {navPeriodAnalysis} from "./nav-period";
@@ -61,7 +62,7 @@ async function records(db: D1Database,catalog:NavSource[]=navSources) {
 }
 export async function navPayload(db: D1Database,profile:MaritimeSourceProfile=MARITIME_SOURCE_PROFILE,{summaryOnly=false}:{summaryOnly?:boolean}={}) {
   const catalog=getNavSources(profile),stored=await records(db,catalog),now=Date.now();
-  const data:SourceRecord[]=stored.map(record=>{if(record.status.parser==='nga-hydropac')return projectHydropacPublicRecord(record as HydropacRecord,now);if(record.status.parser!=='navarea-public')return record;const valid=record.items.filter((n):n is NavareaNotice=>projectNavareaPublicNotice(n as NavareaNotice)!==null),listed=new Set(valid.filter(n=>n.navareaEvidence.observedInCurrentList===true).map(n=>n.id)),rejected=record.items.length-valid.length;const prepared={...record,items:reconcileNavarea(valid,listed,now)} as NavareaRecord;const projected=projectNavareaPublicRecord(prepared);if(!projected)return {...record,items:[],status:{...record.status,state:'error' as const,detail:'NAVAREA公開形式は未確認。内部の保存原文を保持。警報0件とは断定しません。'}};if(rejected)projected.status={...projected.status,state:'partial',detail:`${rejected}件の公開形式を確認できません。内部の原文を保持。警報0件とは断定しません。`};return projected;});
+  const data:SourceRecord[]=stored.map(record=>{if(record.status.parser==='nga-hydropac')return projectHydropacPublicRecord(record as HydropacRecord,now);if(record.status.parser==='my-jlm-ntm')return projectMyJlmPublicRecord(record as MyJlmRecord);if(record.status.parser!=='navarea-public')return record;const valid=record.items.filter((n):n is NavareaNotice=>projectNavareaPublicNotice(n as NavareaNotice)!==null),listed=new Set(valid.filter(n=>n.navareaEvidence.observedInCurrentList===true).map(n=>n.id)),rejected=record.items.length-valid.length;const prepared={...record,items:reconcileNavarea(valid,listed,now)} as NavareaRecord;const projected=projectNavareaPublicRecord(prepared);if(!projected)return {...record,items:[],status:{...record.status,state:'error' as const,detail:'NAVAREA公開形式は未確認。内部の保存原文を保持。警報0件とは断定しません。'}};if(rejected)projected.status={...projected.status,state:'partial',detail:`${rejected}件の公開形式を確認できません。内部の原文を保持。警報0件とは断定しません。`};return projected;});
   const sources=data.map(({status},index)=>({...status,collectionProgress:collectionProgress(stored[index])}));
   const all=data.flatMap(source=>(source.status.id==='tw-fisheries'?decorateTwSourceItems(source):source.items).map(item=>({...item,sourceId:source.status.id,sourceCountry:item.sourceCountry||source.status.country||'CN'})));
   const twUnique=new Map<string,typeof all[number]>();for(const item of all.filter(n=>n.sourceCountry==='TW'))twUnique.set(item.sourceId+'|'+item.id,item);
@@ -72,7 +73,7 @@ export async function navPayload(db: D1Database,profile:MaritimeSourceProfile=MA
   // reconciliation still run; repeated geometry/time parsing does not.
   const ordinaryItems = summaryOnly ? ordinarySources : ordinarySources.map((item) => {
     const sourceId=(item as Notice&{sourceId?:string}).sourceId,source=catalog.find(s=>s.id===sourceId);
-    if(source?.parser==='navarea-public'||source?.parser==='nga-hydropac')return publicFactNotice(item,source);
+    if(source?.parser==='navarea-public'||source?.parser==='nga-hydropac'||source?.parser==='my-jlm-ntm')return publicFactNotice(item,source);
     if(isChinaFirstPageNotice(item))return projectChinaFirstPageNotice(item);
     // Re-read saved originals after parser repairs without claiming a new fetch.
     if (item.sourceCountry === "JP" || item.sourceCountry === "PH") {
@@ -266,7 +267,7 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
   if(Number.isFinite(retryAfter)&&retryAfter>now){if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   const cooldown = (previous.continuation || previous.pendingArticles?.length || previous.retryArticles?.length) ? 30000 : force ? 120000 : HOUR;
   if (previous.revision === REVISION && previous.status.checkedAt && now - previous.status.checkedAt < cooldown) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
-  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:catalog[index].parser==='nga-hydropac'?60000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
+  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:catalog[index].parser==='nga-hydropac'?60000:catalog[index].parser==='my-jlm-ntm'?150000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   try {
     if(catalog[index].regionalPageLimit===2){
       const shared=invocation||maritimeInvocationBudget();
@@ -288,6 +289,14 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
       const admission=await admitMaritimeCollection(db,id,'navarea',invocation||maritimeInvocationBudget(),now);
       if(!admission.admitted){if(invocation)invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return {...previous,status:{...previous.status,state:'partial' as const,detail:`新規取得の2時間間隔で待機中。次回受付 ${new Date(admission.nextAllowedAt).toISOString()}。保存済み資料を保持。`}};}
       try{const collected=await collectNavareaSource(source,previous as NavareaRecord,{fetcher,budget:admission.budget,enabled:profile!=='legacy-24',now});const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await writePrivateNavSource(db,data,{id:`nav:${id}`,startedAt:now});return data;}finally{admission.budget.finish();}
+    }
+    if(source.parser==='my-jlm-ntm'){
+      const save=async(collected:MyJlmRecord)=>{const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(data)).run();return data;};
+      if(!myJlmCollectionEnabled())return await save(stoppedMyJlm(source,previous as MyJlmRecord,now));
+      // Its own allowance: one listing and at most four PDFs per two hours.
+      const admission=await admitMyJlmCollection(db,now);
+      if(!admission.admitted)return {...previous,status:{...previous.status,state:'partial' as const,detail:`新規取得の2時間間隔で待機中。次回受付 ${new Date(admission.nextAllowedAt).toISOString()}。保存済み資料を保持。`}};
+      try{return await save(await collectMyJlmSource(source,previous as MyJlmRecord,{fetcher,budget:admission.budget,now}));}finally{admission.budget.finish();}
     }
     if(source.parser==='nga-hydropac'){
       const save=async(collected:HydropacRecord)=>{const data=withCollectionProgress(previous,collected,now);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(data)).run();return data;};

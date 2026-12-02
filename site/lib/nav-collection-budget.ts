@@ -84,18 +84,28 @@ export async function admitMaritimeCollection(db:D1Database,sourceId:string,grou
 // to the shared budget row (an older release would refuse such a row).
 export const HYDROPAC_REQUESTS=2;
 const HYDROPAC_ADMISSION_KEY='nav-new-collection:hydropac:v1';
-export async function admitHydropacCollection(db:D1Database,now=Date.now(),maxBytes=512*1024):Promise<{admitted:false;nextAllowedAt:number}|{admitted:true;budget:NavRequestBudget}> {
+export async function admitHydropacCollection(db:D1Database,now=Date.now(),maxBytes=512*1024){
+ return admitOwnAllowance(db,{key:HYDROPAC_ADMISSION_KEY,sourceId:'nga-hydropac',requests:HYDROPAC_REQUESTS,maxBytes,label:'HYDROPAC'},now);
+}
+// Malaysia Marine Department NTM: one listing and at most four new PDFs.
+export const MY_JLM_REQUESTS=5;
+const MY_JLM_ADMISSION_KEY='nav-new-collection:my-jlm:v1';
+export async function admitMyJlmCollection(db:D1Database,now=Date.now(),maxBytes=2*1024*1024){
+ return admitOwnAllowance(db,{key:MY_JLM_ADMISSION_KEY,sourceId:'my-jlm',requests:MY_JLM_REQUESTS,maxBytes,label:'Malaysia NTM'},now);
+}
+/** A source's own two-hourly allowance in its own row; the shared rows are untouched. */
+async function admitOwnAllowance(db:D1Database,o:{key:string;sourceId:string;requests:number;maxBytes:number;label:string},now:number):Promise<{admitted:false;nextAllowedAt:number}|{admitted:true;budget:NavRequestBudget}> {
  const interval=NAV_COLLECTION_WINDOW_MS;
- const admission=await db.prepare(`INSERT INTO reference_cache(id,data,checked_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,checked_at=excluded.checked_at WHERE reference_cache.checked_at>=0 AND reference_cache.checked_at<=? AND json_valid(reference_cache.data) AND json_extract(reference_cache.data,'$.schemaVersion')=1 AND json_extract(reference_cache.data,'$.sourceId')='nga-hydropac' AND json_extract(reference_cache.data,'$.lastStartedAt')=reference_cache.checked_at`)
-  .bind(HYDROPAC_ADMISSION_KEY,JSON.stringify({schemaVersion:1,sourceId:'nga-hydropac',requests:HYDROPAC_REQUESTS,lastStartedAt:now}),now,now-interval).run();
+ const admission=await db.prepare(`INSERT INTO reference_cache(id,data,checked_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,checked_at=excluded.checked_at WHERE reference_cache.checked_at>=0 AND reference_cache.checked_at<=? AND json_valid(reference_cache.data) AND json_extract(reference_cache.data,'$.schemaVersion')=1 AND json_extract(reference_cache.data,'$.sourceId')=? AND json_extract(reference_cache.data,'$.lastStartedAt')=reference_cache.checked_at`)
+  .bind(o.key,JSON.stringify({schemaVersion:1,sourceId:o.sourceId,requests:o.requests,lastStartedAt:now}),now,now-interval,o.sourceId).run();
  if(!admission.meta.changes){
-  const rows=await db.prepare('SELECT checked_at FROM reference_cache WHERE id=?').bind(HYDROPAC_ADMISSION_KEY).all<{checked_at:number}>();
+  const rows=await db.prepare('SELECT checked_at FROM reference_cache WHERE id=?').bind(o.key).all<{checked_at:number}>();
   const prior=rows.results[0]?.checked_at;return {admitted:false,nextAllowedAt:Number.isFinite(prior)&&prior>=0&&prior+interval>now?prior+interval:now+interval};
  }
- let left=HYDROPAC_REQUESTS,finished=false;
+ let left=o.requests,finished=false;const maxBytes=o.maxBytes;
  const reserve=async(kind:NavRequestKind,bytes:number)=>{
   if(finished)throw new MaritimeBudgetDeferred('Collection admission already closed');
-  if(kind!=='listing'||left<=0)throw new MaritimeBudgetDeferred('HYDROPAC request allowance used');
+  if(kind!=='listing'||left<=0)throw new MaritimeBudgetDeferred(`${o.label} request allowance used`);
   if(!Number.isInteger(bytes)||bytes<=0||bytes>maxBytes)throw new MaritimeBudgetDeferred('Invalid response byte reservation');
   left--;return bytes;
  };
