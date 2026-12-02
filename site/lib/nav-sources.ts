@@ -7,12 +7,14 @@ import {koreaMaritimeSource} from "./nav-korea";
 import {philippinesMaritimeSource} from "./nav-philippines";
 import {twFisheriesSource} from "./nav-tw-fisheries";
 import {jcgSource} from "./nav-jcg";
+import {hydropacSource} from './nga-hydropac';
 // Public regional columns advertised by China MSA's 航行警告 navigation,
 // verified from an official Qinhuangdao article on 2026-10-02.
 // Regional websites are additional publications, not mirrors or access proxies.
-export type MaritimeSourceProfile = 'legacy-24'|'regional-29';
+export type MaritimeSourceProfile = 'legacy-24'|'regional-29'|'regional-30';
 // Paired activation changes this reviewed profile; MND sources stay excluded.
-export const MARITIME_SOURCE_PROFILE:MaritimeSourceProfile='regional-29';
+// regional-30 adds NGA HYDROPAC (nga-hydropac) to regional-29.
+export const MARITIME_SOURCE_PROFILE:MaritimeSourceProfile='regional-30';
 export type NavSource = { id: string; name: string; region: string; url: string; discover?: boolean; includeNotices?: boolean; country?: string; parser?: string; regionalPageLimit?: 2 };
 const registeredSources: NavSource[] = [
   jcgSource, philippinesMaritimeSource, twFisheriesSource, koreaMaritimeSource,
@@ -44,6 +46,7 @@ export function getNavSources(profile:MaritimeSourceProfile=MARITIME_SOURCE_PROF
  const base=registeredSources.map(source=>new URL(source.url).origin==='https://www.msa.gov.cn'&&!source.parser?{...source,regionalPageLimit:2 as const}:source);
  if(profile==='legacy-24')return base;
  if(profile==='regional-29')return [...base,twMoaSource,twMotcSource,...navareaSources];
+ if(profile==='regional-30')return [...base,twMoaSource,twMotcSource,...navareaSources,hydropacSource];
  throw Error('Unsupported maritime source profile');
 }
 export const navSources:NavSource[]=getNavSources();
