@@ -92,7 +92,7 @@ test('every recorded point rebuilds byte for byte, also after many later points'
   const frozen = new Map(); // point and entry files must never change once written
   for (let i = 0; i < 40; i++) {
     const snap = i === 0 ? w.snapshot(T0) : w.step(T0 + i * H2);
-    const result = record(dir, snap, {maxFiles: 4, deadRatio: 0.5});
+    const result = record(dir, snap, {maxFiles: 4, deadRatio: 0.5, maxChain: 3});
     assert.equal(result.recorded, true);
     shas.push(snap.manifest.sha256);
     for (const f of listFiles(path.join(dir, ROOT))) {
@@ -135,6 +135,19 @@ test('every recorded point rebuilds byte for byte, also after many later points'
       .split('\n'),
   );
   assert.ok(lines.some(l => l.startsWith('~')));
+  // Patches chain on the previous version, and the chain is cut at maxChain.
+  const byName = new Map(
+    [...entryNames].map(f => [
+      `entries/${f}`,
+      gunzipSync(fs.readFileSync(path.join(dir, ROOT, 'entries', f)))
+        .toString()
+        .split('\n'),
+    ]),
+  );
+  const depthOf = line =>
+    line.startsWith('~') ? 1 + depthOf(byName.get(JSON.parse(line.slice(1)).f)[JSON.parse(line.slice(1)).l]) : 0;
+  const depths = lines.filter(l => l.startsWith('~')).map(depthOf);
+  assert.ok(Math.max(...depths) === 3, `chains up to maxChain, got ${Math.max(...depths)}`);
 });
 
 test('a snapshot already recorded writes nothing', () => {

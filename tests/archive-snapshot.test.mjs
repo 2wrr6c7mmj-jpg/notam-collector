@@ -119,15 +119,7 @@ test('the frame and the pooled elements give back the exact text', () => {
   assert.ok(parts);
   assert.deepEqual(
     parts.pools.map(p => p.path),
-    [
-      'aviation.items',
-      'aviation.statuses',
-      'maritime.items',
-      'maritime.sources',
-      'maritime.integration.items',
-      'maritime.integration.merges',
-      'msil.items',
-    ],
+    ['aviation.items', 'maritime.items', 'maritime.sources', 'maritime.integration.items', 'msil.items'],
   );
   assert.equal(compose(parts.frame, parts.pools), snapshotText);
   assert.deepEqual(parts.pools[0].items, ['{"id":"A1/26","text":"滑走路"}', '{"id":"A2/26"}']);

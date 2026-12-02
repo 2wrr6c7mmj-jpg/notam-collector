@@ -189,7 +189,7 @@ export function resolver(files) {
     if (!file || li < 0 || li >= file.lines.length) throw new Error(`missing entry ${fi}:${li}`);
     let text = file.lines[li];
     if (text.startsWith('~')) {
-      if (depth > 8) throw new Error('patch chain too deep');
+      if (depth > 64) throw new Error('patch chain too deep');
       const {f, l, p} = JSON.parse(text.slice(1));
       const bi = byName.get(f);
       if (bi === undefined) throw new Error(`patch base file ${f} is not listed`);

@@ -25,20 +25,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {FORMAT, assemble, applyPatch, decompose, diff, diffRefs, encodeRefs, entryLines, pointRefs} from './format.mjs';
 
+// Small arrays (aviation.statuses, maritime.integration.merges, ...) stay in
+// the frame, which is itself patched from point to point.
 export const POOLED_PATHS = [
   'aviation.items',
-  'aviation.statuses',
-  'aviation.searched',
   'maritime.items',
   'maritime.sources',
-  'maritime.publicationSources',
   'maritime.integration.items',
-  'maritime.integration.merges',
   'msil.items',
 ];
 export const ROOT = 'v1';
 export const BASE_TIER = 99;
-export const DEFAULTS = {maxFiles: 24, deadRatio: 1, patchRatio: 0.5};
+export const DEFAULTS = {maxFiles: 24, deadRatio: 1, patchRatio: 0.8, maxChain: 12};
 const FRAME_KEY = '$frame';
 
 const sha256 = data => createHash('sha256').update(data).digest('hex');
@@ -192,13 +190,24 @@ function usage(files, refs) {
 /**
  * Move lines into one new file `target` (appended to files) and repoint refs.
  * With `chosen` (a set of file indices): every ref into those files moves;
- * a patch whose base is in a chosen file is written out in full, also when
- * the patch itself is in a file that stays, so no patch names a merged file.
+ * a patch whose chain of bases passes through a chosen file is written out in
+ * full, also when the patch itself is in a file that stays, so no used patch
+ * depends on a merged file.
  * With `want` (a set of ref positions, chosen = null): those refs move and
  * every patch among them is written out in full (a new base file).
  */
 function mergeFiles(files, refs, chosen, create, textAt, want = null) {
   const index = new Map(files.map((f, i) => [f.name, i]));
+  // Does the patch chain behind this line pass through a chosen file?
+  const touches = (fi, li) => {
+    for (let line = files[fi].lines[li]; isPatch(line); ) {
+      const {f, l} = patchOf(line);
+      const bi = index.get(f);
+      if (chosen.has(bi)) return true;
+      line = files[bi].lines[l];
+    }
+    return false;
+  };
   const at = files.length;
   const lines = [],
     placed = new Map(),
@@ -207,11 +216,11 @@ function mergeFiles(files, refs, chosen, create, textAt, want = null) {
     const fi = refs[i],
       li = refs[i + 1];
     const line = files[fi].lines[li];
-    const baseChosen = isPatch(line) && chosen?.has(index.get(patchOf(line).f));
-    if (want ? !want.has(i) : !chosen.has(fi) && !baseChosen) continue;
+    const resolveIt = isPatch(line) && (want !== null || touches(fi, li));
+    if (want ? !want.has(i) : !chosen.has(fi) && !resolveIt) continue;
     const key = `${fi}\n${li}`;
     if (!placed.has(key)) {
-      lines.push(isPatch(line) && (want || baseChosen) ? textAt(files, fi, li) : line);
+      lines.push(resolveIt ? textAt(files, fi, li) : line);
       placed.set(key, lines.length - 1);
     }
     next[i] = at;
@@ -264,23 +273,32 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
   const used = usage(files, prev && !prev.raw ? [prev.frame, ...prevPools.map(p => p.flat)].flat() : []);
   files.forEach((f, fi) =>
     f.lines.forEach((line, li) => {
-      if (isPatch(line) && !used[fi].has(li) && !files.some(x => x.name === patchOf(line).f)) return;
-      const t = textAt(files, fi, li);
+      let t;
+      try {
+        t = textAt(files, fi, li);
+      } catch (error) {
+        if (used[fi].has(li)) throw error;
+        return;
+      }
       if (!byText.has(t)) byText.set(t, [fi, li]);
     }),
   );
-  const fullRef = (fi, li) => {
-    const line = files[fi].lines[li];
-    return isPatch(line) ? [files.findIndex(x => x.name === patchOf(line).f), patchOf(line).l] : [fi, li];
+  // Patches chain: each is against the element's previous version, until
+  // the chain is MAX_CHAIN long; then the element is written in full again.
+  const depth = (fi, li) => {
+    let n = 0;
+    for (let line = files[fi].lines[li]; isPatch(line); n++) {
+      const {f, l} = patchOf(line);
+      line = files[files.findIndex(x => x.name === f)].lines[l];
+    }
+    return n;
   };
   const prevByKey = new Map();
   if (prev && !prev.raw) {
-    prevByKey.set(FRAME_KEY, fullRef(...prev.frame));
-    for (const {path: poolPath, flat} of prevPools) {
-      const pool = {path: poolPath};
+    prevByKey.set(FRAME_KEY, prev.frame);
+    for (const {path: poolPath, flat} of prevPools)
       for (let i = 0; i < flat.length; i += 2)
-        prevByKey.set(elementKey(pool.path, textAt(files, flat[i], flat[i + 1]), i / 2), fullRef(flat[i], flat[i + 1]));
-    }
+        prevByKey.set(elementKey(poolPath, textAt(files, flat[i], flat[i + 1]), i / 2), [flat[i], flat[i + 1]]);
   }
 
   const text = Buffer.from(bytes).toString('utf8');
@@ -295,7 +313,7 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     newElements = 1;
   } else {
     // Each element: an existing line with the same text, or a new line
-    // (a patch against the element's previous version when much smaller).
+    // (a patch against the element's previous version when that is shorter).
     const fresh = [],
       freshIndex = files.length;
     const refOf = (t, key) => {
@@ -303,7 +321,7 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
       if (hit) return hit;
       let line = t;
       const base = prevByKey.get(key);
-      if (base) {
+      if (base && depth(...base) < opt.maxChain) {
         try {
           const baseValue = JSON.parse(textAt(files, ...base));
           const patch = diff(baseValue, JSON.parse(t));
