@@ -36,7 +36,11 @@ jobs:
           set -e
           url="https://github.com/${GITHUB_REPOSITORY}.git"
           dir="$RUNNER_TEMP/archive"
-          if git ls-remote --exit-code --heads "$url" archive >/dev/null; then
+          # Exactly refs/heads/archive (a plain ls-remote pattern matches any
+          # branch ending in /archive). A listing failure stops the job.
+          found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" archive || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
             git clone -q --depth 1 --filter=blob:none --no-checkout --branch archive --single-branch "$url" "$dir"
             cd "$dir"
             git sparse-checkout set --no-cone /README.md /v1/latest.json /v1/index/

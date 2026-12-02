@@ -36,8 +36,13 @@ jobs:
           work="$RUNNER_TEMP/mirror"
           mkdir -p "$work" && cd "$work"
           git init -q -b hydropac-mirror
-          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror >/dev/null 2>&1; then
-            git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" hydropac-mirror
+          # Exactly refs/heads/hydropac-mirror (a plain ls-remote pattern also
+          # matches claude/hydropac-mirror). A listing failure stops the job.
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" hydropac-mirror || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
+            git fetch -q --depth 1 "$url" refs/heads/hydropac-mirror
             git checkout -q -B hydropac-mirror FETCH_HEAD
           fi
           echo "MIRROR_DIR=$work" >> "$GITHUB_ENV"
