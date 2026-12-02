@@ -13,6 +13,7 @@
 //
 //   node tools/collect-clock.mjs run       (GH_TOKEN, GITHUB_REPOSITORY)
 //   node tools/collect-clock.mjs handover
+//   node tools/collect-clock.mjs kick      (from collect.yml)
 import {pathToFileURL} from 'node:url';
 
 const MINUTE = 60000, HOUR = 60 * MINUTE;
@@ -45,7 +46,16 @@ export function collectionDue({now, lastCollectionAt, active, lastStartFor}) {
 export function github({token, repo, api = 'https://api.github.com', fetcher = fetch}) {
   const call = async (method, path, body) => {
     const response = await fetcher(`${api}/repos/${repo}${path}`, {method, headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? {'Content-Type': 'application/json'} : {})}, ...(body ? {body: JSON.stringify(body)} : {}), signal: AbortSignal.timeout(20000)});
-    if (response.status === 401 || response.status === 403) { const e = new Error(`GitHub refused (HTTP ${response.status})`); e.refused = true; throw e; }
+    if (response.status === 401 || response.status === 403 || response.status === 429) {
+      // A rate limit (primary or secondary) is a 403 or 429 with Retry-After or
+      // x-ratelimit-remaining: 0. It passes; only a refusal of the token stops the clock.
+      const retryAfter = Number(response.headers.get('retry-after')), reset = Number(response.headers.get('x-ratelimit-reset'));
+      const limited = response.status === 429 || response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0';
+      const e = new Error(`GitHub ${limited ? 'rate limit' : 'refused'} (HTTP ${response.status})`);
+      if (limited) e.retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : Number.isFinite(reset) && reset > 0 ? Math.max(0, reset * 1000 - Date.now()) : CHECK_EVERY;
+      else e.refused = true;
+      throw e;
+    }
     if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
     return response.status === 204 ? null : response.json();
   };
@@ -92,6 +102,8 @@ export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(
     } catch (error) {
       if (error.refused) throw error;
       counts.failures++;
+      // Wait out a rate limit (at most an hour) before the next call.
+      if (error.retryAfterMs) { const until = clock() + Math.min(error.retryAfterMs, HOUR); nextCheck = Math.max(nextCheck, until); nextMirror = Math.max(nextMirror, until); }
       log(`::warning title=collection clock::${String(error.message).slice(0, 200)}`);
     }
     await sleep(Math.max(1000, Math.min(nextCheck, mirror ? nextMirror : nextCheck) - clock()));
@@ -99,6 +111,16 @@ export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(
   return counts;
 }
 
+/**
+ * From the end of a collection: start the clock when none is running or
+ * waiting, so a broken chain is picked up within two hours, not three.
+ */
+export async function kick({gh, log = console.log}) {
+  if (await gh.active('collect-clock.yml')) { log('The collection clock is running or waiting.'); return false; }
+  await gh.dispatch('collect-clock.yml');
+  log('Started the collection clock.');
+  return true;
+}
 /** Start the next run of the clock, unless one is already waiting (the concurrency group keeps one running). */
 export async function handover({gh, self, log = console.log}) {
   if (await gh.active('collect-clock.yml', self)) { log('A clock run is already waiting; no handover.'); return false; }
@@ -109,6 +131,7 @@ export async function handover({gh, self, log = console.log}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const gh = github({token: process.env.GH_TOKEN, repo: process.env.GITHUB_REPOSITORY, api: process.env.GITHUB_API_URL || 'https://api.github.com'});
   if (process.argv[2] === 'handover') await handover({gh, self: process.env.GITHUB_RUN_ID});
+  else if (process.argv[2] === 'kick') await kick({gh});
   else {
     const counts = await runClock({gh, runMs: Number(process.env.RUN_MINUTES || 330) * MINUTE, mirror: String(process.env.NGA_HYDROPAC || '').trim().toLowerCase() !== 'off'});
     console.log(`::notice title=collection clock::collection started ${counts.collections} times, copy job ${counts.mirrors} times, failures ${counts.failures}`);

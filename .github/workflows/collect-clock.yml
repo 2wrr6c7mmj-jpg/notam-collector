@@ -9,7 +9,8 @@ run-name: collect-clock-${{ github.event_name }}
 # when it breaks; the concurrency group keeps one clock running and at most
 # one waiting. The collection's and the copy job's own schedules stay as well.
 # Stop: set the repository variable COLLECT_RELAY to "off" and cancel the
-# running "Collection clock" run (README).
+# running "Collection clock" run (README). Each collection also starts the
+# clock when none is running or waiting (collect.yml, job "clock").
 on:
   schedule:
     - cron: '23 */3 * * *'
@@ -37,8 +38,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NGA_HYDROPAC: ${{ vars.NGA_HYDROPAC }}
         run: node tools/collect-clock.mjs run
+      # Also after a failed clock (too many API failures), so the chain goes on;
+      # not after a cancelled one, so cancelling the run still stops the chain.
       - name: Hand over to the next run
-        if: success() && vars.COLLECT_RELAY != 'off'
+        if: ${{ !cancelled() && vars.COLLECT_RELAY != 'off' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/collect-clock.mjs handover
