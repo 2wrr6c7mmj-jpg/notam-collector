@@ -12,14 +12,14 @@ const tmp = () => mkdtempSync(path.join(tmpdir(), 'wb-'));
 const git = (cwd, ...args) => execFileSync('git', args, {cwd, encoding: 'utf8', env: {...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid'}});
 
 /** The `run: |` block of a named step, as Actions passes it to bash. */
-function stepScript(workflow, name) {
+function stepScript(workflow, name, {event = 'workflow_dispatch', ifDue = 'false'} = {}) {
   const lines = readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8').split('\n');
   const at = lines.findIndex(l => l.trim() === `- name: ${name}`);
   assert.ok(at >= 0, name);
   const run = lines.findIndex((l, i) => i > at && /^\s+run: \|$/.test(l));
   const indent = lines[run + 1].match(/^\s*/)[0].length, body = [];
   for (let i = run + 1; i < lines.length && (lines[i].trim() === '' || lines[i].match(/^\s*/)[0].length >= indent); i++) body.push(lines[i].slice(indent));
-  return body.join('\n').replace(/\$\{\{ github\.event_name \}\}/g, 'workflow_dispatch');
+  return body.join('\n').replace(/\$\{\{ github\.event_name \}\}/g, event).replace(/\$\{\{ inputs\.if_due \}\}/g, ifDue);
 }
 /** A bare repository at <dir>/owner/repo.git with the given branches, each holding the given files. */
 function remote(branches) {
@@ -116,4 +116,21 @@ test('the collector: data and the copy are taken by their exact names', () => {
   const empty = tmp(); git(empty, 'init', '-q');
   out = runStep(restore, {base: path.join(r.base, 'nowhere'), cwd: empty});
   assert.notEqual(out.status, 0);
+});
+
+test('the collection skips a covered slot when the clock started it (if_due), not when started by hand', () => {
+  const work = tmp();
+  git(work, 'init', '-q');
+  mkdirSync(path.join(work, 'tools')); mkdirSync(path.join(work, 'taiwan-notice'));
+  copyFileSync(path.join(ROOT, 'tools/has-branch.sh'), path.join(work, 'tools/has-branch.sh')); chmodSync(path.join(work, 'tools/has-branch.sh'), 0o755);
+  copyFileSync(path.join(ROOT, 'taiwan-notice/ledger-seed.json'), path.join(work, 'taiwan-notice/ledger-seed.json'));
+  const r = remote({data: {'state/notam.sqlite': 'saved state'}}); // committed just now
+  const skipped = runStep(stepScript('collect.yml', 'Restore saved state from the data branch', {ifDue: 'true'}), {base: r.base, cwd: work});
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.equal(skipped.env.SKIP, '1');
+  const scheduled = runStep(stepScript('collect.yml', 'Restore saved state from the data branch', {event: 'schedule', ifDue: ''}), {base: r.base, cwd: work});
+  assert.equal(scheduled.env.SKIP, '1');
+  const byHand = runStep(stepScript('collect.yml', 'Restore saved state from the data branch'), {base: r.base, cwd: work});
+  assert.equal(byHand.status, 0, byHand.stderr);
+  assert.equal(byHand.env.SKIP, undefined);
 });
