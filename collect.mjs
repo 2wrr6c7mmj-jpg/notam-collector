@@ -15,7 +15,7 @@ import {RELAY_URL, faaRelayFetcher, faaDiagnostics} from './runtime/faa.mjs';
 import {batchCodes} from './site/lib/locations.ts';
 import {navSources} from './site/lib/nav-sources.ts';
 import {nmsPayload, nmsSummary, refreshCode} from './site/lib/nms-store.ts';
-import {navPayload, refreshNavSource} from './site/lib/nav-store.ts';
+import {navPayload, refreshNavSource, finishPendingHydropac} from './site/lib/nav-store.ts';
 
 const {values: args} = parseArgs({options: {
   db: {type: 'string', default: 'state/notam.sqlite'},
@@ -98,6 +98,18 @@ if (!args['export-only'] && !args['only-notam']) {
       log('nav', {id, ...report.nav[id]});
     }
   }));
+  // HYDROPAC's second request waits until every other source is done (and
+  // five minutes after its first), so a brief DNS failure can clear.
+  if (ids.includes('nga-hydropac')) {
+    try {
+      const result = await finishPendingHydropac(DB, globalThis.fetch, {deadline});
+      if (result) {
+        const s = result.status;
+        report.nav['nga-hydropac'] = {state: s.state, count: s.count, fetchedAt: s.fetchedAt, detail: s.state === 'ok' ? undefined : s.detail};
+        log('nav-retry', {id: 'nga-hydropac', ...report.nav['nga-hydropac']});
+      }
+    } catch (error) { log('nav-retry', {id: 'nga-hydropac', state: 'exception', detail: String(error?.message || error).slice(0, 200)}); }
+  }
 }
 
 // Public payloads: byte-for-byte the same shape the Sites GET handlers return.

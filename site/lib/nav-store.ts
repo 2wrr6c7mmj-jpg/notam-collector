@@ -1,6 +1,6 @@
 import {collectionProgress,withCollectionProgress} from './nav-collection-progress';
 import {collectMyJlmSource,projectMyJlmPublicRecord,myJlmCollectionEnabled,stoppedMyJlm,type MyJlmRecord} from './nav-my-jlm';
-import {collectHydropacSource,projectHydropacPublicRecord,hydropacCollectionEnabled,stoppedHydropac,type HydropacRecord} from './nga-hydropac';
+import {collectHydropacSource,retryHydropacSource,projectHydropacPublicRecord,hydropacCollectionEnabled,stoppedHydropac,hydropacSource,HYDROPAC_RETRY_DELAY_MS,type HydropacRecord} from './nga-hydropac';
 import {collectNavareaSource,reconcileNavarea,projectNavareaPublicNotice,projectNavareaPublicRecord,type NavareaRecord,type NavareaNotice} from './navarea-pacific';
 import {readPrivateNavSources,writePrivateNavSource} from './nav-private-source-store';
 import {publicFactNotice} from './nav-facts-only';
@@ -267,7 +267,7 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
   if(Number.isFinite(retryAfter)&&retryAfter>now){if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   const cooldown = (previous.continuation || previous.pendingArticles?.length || previous.retryArticles?.length) ? 30000 : force ? 120000 : HOUR;
   if (previous.revision === REVISION && previous.status.checkedAt && now - previous.status.checkedAt < cooldown) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
-  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:catalog[index].parser==='nga-hydropac'?60000:catalog[index].parser==='my-jlm-ntm'?150000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
+  if (!await acquireLease(db, `nav:${id}`, now, catalog[index].regionalPageLimit===2?135000:catalog[index].parser==='nga-hydropac'?30000:catalog[index].parser==='my-jlm-ntm'?150000:35000)) {if(invocation&&guardedSource(catalog[index]))invocation.pendingListings=Math.max(0,invocation.pendingListings-2);return previous;}
   try {
     if(catalog[index].regionalPageLimit===2){
       const shared=invocation||maritimeInvocationBudget();
@@ -313,6 +313,26 @@ export async function refreshNavSource(db: D1Database, id: string, fetcher: type
     await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(id, JSON.stringify(data)).run();
     return data;
   } finally { await releaseLease(db, `nav:${id}`, now); }
+}
+/**
+ * The second HYDROPAC request, run by the collector after every other source
+ * is done, at least HYDROPAC_RETRY_DELAY_MS after the first, and only if that
+ * still ends a minute before the collection's deadline. Returns null when
+ * nothing was pending.
+ */
+export async function finishPendingHydropac(db:D1Database,fetcher:typeof fetch,options:{deadline:number;pause?:(ms:number)=>Promise<void>;clock?:()=>number}){
+ const clock=options.clock??Date.now,pause=options.pause??(ms=>new Promise<void>(r=>setTimeout(r,ms)));
+ const catalog=getNavSources();if(!catalog.some(s=>s.id===hydropacSource.id))return null;
+ const load=async()=>(await records(db,[hydropacSource]))[0] as HydropacRecord;
+ const pending=(await load()).hydropacRetry;if(!pending)return null;
+ const save=async(previous:HydropacRecord,next:HydropacRecord,at:number)=>{const data=withCollectionProgress(previous,next,at);data.revision=REVISION;await db.prepare("INSERT INTO nav_sources (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").bind(hydropacSource.id, JSON.stringify(data)).run();return data;};
+ const wait=Math.max(0,pending.at+HYDROPAC_RETRY_DELAY_MS-clock());
+ if(clock()+wait+60000>options.deadline){const previous=await load();const {hydropacRetry:_,...rest}=previous;return save(previous,{...rest,status:{...previous.status,detail:previous.status.detail.replace('収集の最後にもう一度取りに行きます。','')}},clock());}
+ if(wait)await pause(wait);
+ const now=clock();
+ if(!await acquireLease(db,'nav:'+hydropacSource.id,now,30000))return null;
+ try{const previous=await load();return save(previous,await retryHydropacSource(hydropacSource,previous,{fetcher,now}),now);}
+ finally{await releaseLease(db,'nav:'+hydropacSource.id,now);}
 }
 export async function refreshNavSources(db: D1Database, fetcher: typeof fetch = fetch) {
   let cursor = 0;
