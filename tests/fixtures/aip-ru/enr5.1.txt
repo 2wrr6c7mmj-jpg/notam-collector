@@ -1,0 +1,46 @@
+Federal Air Transport Agency                                                                AIRAC AMDT 07/26
+
+ULP1
+580000N 0331500E – 580200N 0331600E – 580400N 0332300E –                4800/15700 AGL                      H24
+580000N 0332600E – 575500N 0332000E – 580000N 0331500E                       GND
+
+UHP316
+430930N 1322048E                                                        3000/9800 AGL                   H24
+далее по часовой стрелке по дуге радиусом 5 км с центром                    GND
+430648с 1322047в до
+then clockwise by arc of a circle radius of 5 KM centred at
+430648N 1322047E to
+430500N 1321800E – 430930N 1322048Е
+
+Federal Air Transport Agency                                                                      AIRAC AMDT 06/26
+
+ENR 5.1-130                                                                                                         AIP
+11 JUN 26                                                                                                        RUSSIA
+                                1                                              2                          3
+UHP320
+Окружность радиусом 4 км с центром 481112с 1350236в                     1900/6200 AMSL                   H24
+A circle radius of 4 KM centred at 481112N 1350236Е                          GND
+UHR1582
+481641N 1345730E – 481235N 1345646E – 481248N 1350222E –             500/1700 AGL                   Н24
+480845N 1350735E – 480439N 1345713E – 480910N 1344153E                   GND
+далее по госгранице до
+then along the state border to
+481525N 1344145E – 481641N 1345730E
+
+UHD406
+522330N 1593030E – 520630N 1595300E – 515230N 1591230E –        FL160           NOTAM
+521300N 1590030E – 522330N 1593030E                             AMSL
+
+UHD412
+Эллипс с центром 491300N 1501800E,                               UNL            NOTAM
+размеры осей 150x100км, азимут большой оси 110°                  GND
+Ellipse centre coordinates 491300N 1501800E,
+dimensions of axes 150x100 KM, azimuth of major axis 110°
+
+UHD413
+Ось маршрута:                                                   FL150           NOTAM
+The route centre line:                                           ASL
+421500N 1330200E – 422800N 1333000E
+шириной ±5 км от оси
+±5 KM wide from the centre line
+

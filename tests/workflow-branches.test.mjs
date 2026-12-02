@@ -134,3 +134,21 @@ test('the collection skips a covered slot when the clock started it (if_due), no
   assert.equal(byHand.status, 0, byHand.stderr);
   assert.equal(byHand.env.SKIP, undefined);
 });
+
+test('the Russian AIP job: first run without the aip-ru branch, then on it; never claude/aip-ru', () => {
+  const {base, bare} = remote({'claude/aip-ru': {'ru-aip.json': 'not the extract'}});
+  const checkout = stepScript('aip-ru.yml', 'Check out the saved extract');
+  const commit = stepScript('aip-ru.yml', 'Commit a changed extract or cycle');
+  const first = runStep(checkout, {base, cwd: ROOT});
+  assert.equal(first.status, 0, first.stderr);
+  const dir = first.env.AIP_DIR;
+  assert.ok(!existsSync(path.join(dir, 'ru-aip.json')), 'nothing was taken from claude/aip-ru');
+  writeFileSync(path.join(dir, 'ru-aip.json'), '{"n":1}\n');
+  assert.equal(runStep(commit, {base, cwd: ROOT, extraEnv: {AIP_DIR: dir}}).status, 0);
+  assert.match(git(bare, 'show', 'refs/heads/aip-ru:ru-aip.json'), /"n":1/);
+  assert.match(git(bare, 'show', 'refs/heads/aip-ru:README.md'), /^Written by the aip-ru workflow only/);
+  const second = runStep(checkout, {base, cwd: ROOT});
+  assert.equal(readFileSync(path.join(second.env.AIP_DIR, 'ru-aip.json'), 'utf8'), '{"n":1}\n');
+  assert.match(runStep(commit, {base, cwd: ROOT, extraEnv: {AIP_DIR: second.env.AIP_DIR}}).stdout, /Nothing changed/);
+  assert.notEqual(runStep(checkout, {base: path.join(base, 'nowhere'), cwd: ROOT}).status, 0);
+});
