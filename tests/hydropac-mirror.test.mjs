@@ -55,7 +55,11 @@ test('no request while name resolution fails; one read once it resolves', async 
   assert.equal(meta.url, HYDROPAC_FALLBACK_URL);
   assert.equal(meta.asOf, AS_OF);
   assert.ok(meta.fetchedAt > T);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(d, MIRROR_FILES.attempts), 'utf8')), {schemaVersion: 1, cycle: cycleStart(T), count: 1});
+  const attempts = JSON.parse(readFileSync(path.join(d, MIRROR_FILES.attempts), 'utf8'));
+  assert.deepEqual({...attempts, recent: undefined}, {schemaVersion: 1, cycle: cycleStart(T), count: 1, recent: undefined});
+  // What the failed request answered is kept for the operators.
+  assert.equal(attempts.recent.length, 1);
+  assert.deepEqual({...attempts.recent[0], at: 0}, {at: 0, url: 'primary', status: 503, contentType: 'text/html', bytes: null, location: null, head: '<html>down</html>', check: 'status'});
   // Later the same day: nothing more, not even a lookup.
   const again = harness();
   assert.equal((await runHydropacMirror(again.opts(d))).action, 'current');
@@ -141,4 +145,26 @@ test('the collector reads the copy only after both direct requests failed', asyn
   const ok = await refreshNavSource(db2, 'nga-hydropac', async () => text(LIST), true);
   assert.equal(ok.hydropac.via, undefined);
   assert.equal(await finishPendingHydropac(db2, down, {deadline: Date.now() + 40 * 60000, mirror: readHydropacMirror(d)}), null);
+});
+
+test('failed requests are recorded with what they answered, a few at most', async () => {
+  const d = dir();
+  const page = '<!DOCTYPE html>\n<html>\n<head><title>MSI Site Maintenance</title></head>\n<body>' + 'x'.repeat(500) + '</body></html>';
+  for (let i = 0; i < 4; i++) {
+    const h = harness({answers: [() => new Response(null, {status: 302, headers: {location: 'https://msi.nga.mil/maintenance'}}), () => text(page, 200, 'text/html; charset=utf-8')]});
+    h.advance(i * 24 * 3600000);
+    assert.equal((await runHydropacMirror(h.opts(d))).action, 'failed');
+  }
+  const {recent} = JSON.parse(readFileSync(path.join(d, MIRROR_FILES.attempts), 'utf8'));
+  assert.equal(recent.length, 6, 'the last six');
+  const [redirect, maintenance] = recent.slice(-2);
+  assert.equal(redirect.url, 'primary');
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.location, 'https://msi.nga.mil/maintenance');
+  assert.equal(maintenance.url, 'fallback');
+  assert.equal(maintenance.contentType, 'text/html; charset=utf-8');
+  assert.equal(maintenance.bytes, Buffer.byteLength(page));
+  assert.match(maintenance.head, /^<!DOCTYPE html> <html> <head><title>MSI Site Maintenance<\/title>/);
+  assert.ok(!/\n/.test(maintenance.head) && maintenance.head.length <= 200);
+  assert.match(maintenance.check, /^list: HYDROPAC list is an HTML page/);
 });
