@@ -34,6 +34,11 @@ const {values: args} = parseArgs({options: {
 const started = Date.now(), deadline = started + Number(args['deadline-minutes']) * 60000;
 const log = (event, detail = {}) => console.log(JSON.stringify({t: new Date().toISOString(), event, ...detail}));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// What HYDROPAC's failed requests in this collection answered; for this report only, never the public data.
+const hydropacDiagnostics = record => {
+  const failures = (record?.hydropacFailures || []).filter(f => f.at >= started);
+  return failures.length ? {failures} : {};
+};
 
 mkdirSync(path.dirname(args.db), {recursive: true});
 const DB = new D1Shim(args.db);
@@ -96,7 +101,7 @@ if (!args['export-only'] && !args['only-notam']) {
       try {
         const result = await refreshNavSource(DB, id, globalThis.fetch, true);
         const s = result.status;
-        report.nav[id] = {state: s.state, count: s.count, fetchedAt: s.fetchedAt, detail: s.state === 'ok' ? undefined : s.detail};
+        report.nav[id] = {state: s.state, count: s.count, fetchedAt: s.fetchedAt, detail: s.state === 'ok' ? undefined : s.detail, ...hydropacDiagnostics(result)};
       } catch (error) { report.nav[id] = {state: 'exception', detail: String(error?.message || error).slice(0, 200)}; }
       log('nav', {id, ...report.nav[id]});
     }
@@ -108,7 +113,7 @@ if (!args['export-only'] && !args['only-notam']) {
       const result = await finishPendingHydropac(DB, globalThis.fetch, {deadline, mirror: readHydropacMirror(args['hydropac-mirror'])});
       if (result) {
         const s = result.status;
-        report.nav['nga-hydropac'] = {state: s.state, count: s.count, fetchedAt: s.fetchedAt, detail: s.state === 'ok' ? undefined : s.detail, ...(result.hydropac?.via ? {via: result.hydropac.via} : {})};
+        report.nav['nga-hydropac'] = {state: s.state, count: s.count, fetchedAt: s.fetchedAt, detail: s.state === 'ok' ? undefined : s.detail, ...(result.hydropac?.via ? {via: result.hydropac.via} : {}), ...hydropacDiagnostics(result)};
         log('nav-retry', {id: 'nga-hydropac', ...report.nav['nga-hydropac']});
       }
     } catch (error) { log('nav-retry', {id: 'nga-hydropac', state: 'exception', detail: String(error?.message || error).slice(0, 200)}); }

@@ -52,7 +52,26 @@ export function hydropacCollectionEnabled(env:Record<string,string|undefined>|un
  return HYDROPAC_COLLECTION_ENABLED&&String(env?.NGA_HYDROPAC??'').trim().toLowerCase()!=='off';
 }
 export type HydropacRetry={schemaVersion:1;at:number;url:string;first:string};
-export type HydropacRecord=SourceRecord&{hydropac?:HydropacState;hydropacRetry?:HydropacRetry};
+/**
+ * What a failed request answered, for the operators' records only (never the
+ * public wording): which address, status, type, size, redirect target, the
+ * first bytes of the body with line breaks collapsed, and the check it failed.
+ */
+export type HydropacFailure={at:number;url:'primary'|'fallback';status:number|null;contentType:string|null;bytes:number|null;location:string|null;head:string|null;check:string};
+export type HydropacRecord=SourceRecord&{hydropac?:HydropacState;hydropacRetry?:HydropacRetry;hydropacFailures?:HydropacFailure[]};
+export const HYDROPAC_DIAG_HEAD=200,HYDROPAC_DIAG_KEEP=6;
+const which=(url:string):'primary'|'fallback'=>new URL(url).href===HYDROPAC_URLS[0]?'primary':'fallback';
+/** The first bytes of a body as one line (no more than the first chunk is read). */
+export function diagnosticHead(text:string){return text.slice(0,HYDROPAC_DIAG_HEAD*2).replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,HYDROPAC_DIAG_HEAD);}
+export async function peekBody(response:Response){
+ const reader=response.body?.getReader();if(!reader)return null;
+ try{const part=await reader.read();await reader.cancel().catch(()=>{});return part.done?'':diagnosticHead(new TextDecoder().decode(part.value.subarray(0,HYDROPAC_DIAG_HEAD*4)));}catch{return null;}
+}
+export function hydropacFailure(at:number,url:string,check:string,response?:Response|null,extra:{bytes?:number|null;head?:string|null}={}):HydropacFailure{
+ const length=Number(response?.headers.get('content-length'));
+ return {at,url:which(url),status:response?response.status:null,contentType:response?.headers.get('content-type')?.slice(0,100)??null,
+  bytes:extra.bytes??(Number.isFinite(length)&&response?.headers.has('content-length')?length:null),location:response?.headers.get('location')?.slice(0,300)??null,head:extra.head??null,check:check.slice(0,120)};
+}
 export type HydropacListEntry={number:number;year:number;dtg:string|null;header:string;body:string};
 
 /** Only the two published addresses; the primary one is the sole URL with a query. */
@@ -344,7 +363,7 @@ async function listRecord(source:NavSource,previous:HydropacRecord,body:string,o
  return {...rest,items:parsed.items,revision:previous.revision,hydropac:state,status:{...source,state:parsed.unrecognized?'partial':'ok',checkedAt:o.now,fetchedAt:o.fetchedAt,count:parsed.items.length,pages:1,
   detail:`${asOf} 時点の在効警報${parsed.listed}件のうち、南緯5度〜北緯66度・東経99〜180度に座標がある${parsed.items.length}件。${parsed.unrecognized?`番号を読めない見出し${parsed.unrecognized}件。`:''}`}};
 }
-type Attempt={record:HydropacRecord}|{failure:{network:boolean;label:string;deferred?:boolean}};
+type Attempt={record:HydropacRecord}|{failure:{network:boolean;label:string;deferred?:boolean;diag?:HydropacFailure}};
 /** One request to one address. A transport failure is a network failure; any answer that is not the list is not. */
 async function attempt(source:NavSource,previous:HydropacRecord,url:string,o:{fetcher:typeof fetch;reserve:()=>Promise<number>;now:number}):Promise<Attempt>{
  const now=o.now,prior=previous.hydropac&&!('stopped' in previous.hydropac)?previous.hydropac:undefined;
@@ -352,12 +371,19 @@ async function attempt(source:NavSource,previous:HydropacRecord,url:string,o:{fe
  try{
   const cap=await o.reserve();
   try{response=await o.fetcher(url,{method:'GET',redirect:'manual',headers:{Accept:'text/plain'},signal:AbortSignal.timeout(REQUEST_MS)});}
-  catch{return {failure:{network:true,label:'接続失敗'}};}
-  if(response.url&&response.url!==url){await response.body?.cancel();return {failure:{network:false,label:'転送'}};}
-  if(response.status!==200){await response.body?.cancel();return {failure:{network:false,label:`HTTP ${response.status}`}};}
+  catch(error){const e=error as {cause?:{code?:string};name?:string};return {failure:{network:true,label:'接続失敗',diag:hydropacFailure(now,url,'connect: '+(e?.cause?.code||e?.name||'error'))}};}
+  if(response.url&&response.url!==url){const head=await peekBody(response);return {failure:{network:false,label:'転送',diag:hydropacFailure(now,url,'redirected response',response,{head})}};}
+  if(response.status!==200){const head=await peekBody(response);return {failure:{network:false,label:`HTTP ${response.status}`,diag:hydropacFailure(now,url,'status',response,{head})}};}
   // The body itself decides: a maintenance page is HTML whatever its declared type.
-  const body=await readCapped(response,cap);
-  return {record:await listRecord(source,previous,body,{url,fetchedAt:now,now})};
+  let body='';
+  try{body=await readCapped(response,cap);return {record:await listRecord(source,previous,body,{url,fetchedAt:now,now})};}
+  catch(error){
+   if(error instanceof Error&&!(error instanceof TypeError)&&error.name!=='TimeoutError'&&error.name!=='AbortError'){
+    const label=error instanceof Rejected?error.message:'一覧の形式を確認できない';
+    return {failure:{network:false,label,diag:hydropacFailure(now,url,'list: '+error.message,response,{bytes:body?new TextEncoder().encode(body).length:null,head:body?diagnosticHead(body):null})}};
+   }
+   throw error;
+  }
  }catch(error){
   if(error instanceof Error&&error.name==='MaritimeBudgetDeferred')return {failure:{network:false,label:'取得量の上限で保留',deferred:true}};
   // A connection cut while the body is read is still a network failure.
@@ -387,9 +413,10 @@ export async function collectHydropacSource(source:NavSource,previous:HydropacRe
  const first=prior&&isHydropacUrl(prior.url)?new URL(prior.url).href:HYDROPAC_URLS[0];
  const result=await attempt(source,previous,first,{fetcher:options.fetcher,reserve:()=>options.budget.reserve('listing',HYDROPAC_MAX_BYTES),now});
  if('record' in result)return result.record;
- if(result.failure.deferred)return failed(source,previous,now,[result.failure.label],false);
+ const keep=(r:HydropacRecord)=>result.failure.diag?{...r,hydropacFailures:[...(previous.hydropacFailures||[]),result.failure.diag].slice(-HYDROPAC_DIAG_KEEP)}:r;
+ if(result.failure.deferred)return keep(failed(source,previous,now,[result.failure.label],false));
  const retry:HydropacRetry={schemaVersion:1,at:now,url:result.failure.network?first:otherUrl(first),first:result.failure.label};
- return {...failed(source,previous,now,[result.failure.label],true),hydropacRetry:retry};
+ return keep({...failed(source,previous,now,[result.failure.label],true),hydropacRetry:retry});
 }
 /**
  * The second request, made once at the end of the collection that recorded
@@ -403,7 +430,8 @@ export async function retryHydropacSource(source:NavSource,previous:HydropacReco
  let spent=false;
  const result=await attempt(source,previous,r.url,{fetcher:options.fetcher,reserve:async()=>{if(spent)throw Object.assign(new Error('HYDROPAC retry spent'),{name:'MaritimeBudgetDeferred'});spent=true;return HYDROPAC_MAX_BYTES;},now});
  if('record' in result)return result.record;
- return failed(source,previous,now,[r.first,`${Math.round((now-r.at)/60000)}分後に${result.failure.label}`],false);
+ const out=failed(source,previous,now,[r.first,`${Math.round((now-r.at)/60000)}分後に${result.failure.label}`],false);
+ return result.failure.diag?{...out,hydropacFailures:[...(previous.hydropacFailures||[]),result.failure.diag].slice(-HYDROPAC_DIAG_KEEP)}:out;
 }
 
 /** A copy of the list kept by the scheduled mirror job (tools/hydropac-mirror.mjs). */

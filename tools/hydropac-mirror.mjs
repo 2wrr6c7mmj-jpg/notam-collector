@@ -18,7 +18,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {
-  HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL, HYDROPAC_MAX_BYTES, splitHydropacList, hydropacCollectionEnabled, isHydropacUrl,
+  HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL, HYDROPAC_MAX_BYTES, HYDROPAC_DIAG_KEEP, splitHydropacList, hydropacCollectionEnabled, isHydropacUrl,
+  peekBody, hydropacFailure, diagnosticHead,
 } from '../site/lib/nga-hydropac.ts';
 
 export const MIRROR_HOST = 'msi.nga.mil';
@@ -78,25 +79,35 @@ export async function runHydropacMirror({dir, lookup = host => dnsLookup(host), 
     try { await lookup(MIRROR_HOST); resolved = true; } catch { if (clock() + intervalMs < end) await sleep(intervalMs); else break; }
   }
   if (!resolved) return {action: 'unresolved', lookups};
-  writeAtomic(path.join(dir, MIRROR_FILES.attempts), JSON.stringify({schemaVersion: 1, cycle, count: used + 1}) + '\n');
+  // What failed requests answered (the last few, across days) stays in attempts.json for the operators.
+  const recent = Array.isArray(counts?.recent) ? counts.recent.slice(-HYDROPAC_DIAG_KEEP) : [];
+  const writeAttempts = () => writeAtomic(path.join(dir, MIRROR_FILES.attempts), JSON.stringify({schemaVersion: 1, cycle, count: used + 1, recent: recent.slice(-HYDROPAC_DIAG_KEEP)}) + '\n');
+  writeAttempts();
   const failures = [];
   for (const url of [HYDROPAC_PRIMARY_URL, HYDROPAC_FALLBACK_URL]) {
+    const now = clock();
+    let response = null, text = null;
     try {
-      const now = clock();
-      const response = await fetcher(url, {method: 'GET', redirect: 'manual', headers: {Accept: 'text/plain'}, signal: AbortSignal.timeout(REQUEST_MS)});
-      if (response.url && response.url !== url) { await response.body?.cancel(); throw Error('redirect'); }
-      if (response.status !== 200) { await response.body?.cancel(); throw Error('HTTP ' + response.status); }
-      const text = await readCapped(response, HYDROPAC_MAX_BYTES);
+      try { response = await fetcher(url, {method: 'GET', redirect: 'manual', headers: {Accept: 'text/plain'}, signal: AbortSignal.timeout(REQUEST_MS)}); }
+      catch (error) { throw Object.assign(Error('connect: ' + (error?.cause?.code || error?.name || 'error')), {diag: hydropacFailure(now, url, 'connect: ' + (error?.cause?.code || error?.name || 'error'))}); }
+      if (response.url && response.url !== url) { const head = await peekBody(response); throw Object.assign(Error('redirect'), {diag: hydropacFailure(now, url, 'redirected response', response, {head})}); }
+      if (response.status !== 200) { const head = await peekBody(response); throw Object.assign(Error('HTTP ' + response.status), {diag: hydropacFailure(now, url, 'status', response, {head})}); }
+      text = await readCapped(response, HYDROPAC_MAX_BYTES);
       const {asOf} = splitHydropacList(text); // maintenance pages and other documents throw here
       if (asOf > now + 3 * 3600000) throw Error('in-force time in the future');
       if (meta?.schemaVersion === 1 && Number.isSafeInteger(meta.asOf) && asOf < meta.asOf) throw Error('older list');
       const digest = sha256(text);
-      if (meta?.sha256 === digest) return {action: 'unchanged', url, lookups};
+      if (meta?.sha256 === digest) { if (failures.length) writeAttempts(); return {action: 'unchanged', url, lookups}; }
       writeAtomic(path.join(dir, MIRROR_FILES.list), text);
       writeAtomic(path.join(dir, MIRROR_FILES.meta), JSON.stringify({schemaVersion: 1, url, fetchedAt: now, asOf, sha256: digest, bytes: Buffer.byteLength(text)}, null, 1) + '\n');
+      if (failures.length) writeAttempts();
       return {action: 'updated', url, asOf, lookups};
-    } catch (error) { failures.push(`${url === HYDROPAC_PRIMARY_URL ? 'primary' : 'fallback'}: ${String(error?.cause?.code || error?.message || error).slice(0, 80)}`); }
+    } catch (error) {
+      failures.push(`${url === HYDROPAC_PRIMARY_URL ? 'primary' : 'fallback'}: ${String(error?.cause?.code || error?.message || error).slice(0, 80)}`);
+      recent.push(error?.diag || hydropacFailure(now, url, 'list: ' + String(error?.message || error), response, {bytes: text === null ? null : Buffer.byteLength(text), head: text === null ? null : diagnosticHead(text)}));
+    }
   }
+  writeAttempts();
   return {action: 'failed', failures, lookups};
 }
 

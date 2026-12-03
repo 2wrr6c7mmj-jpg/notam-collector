@@ -404,3 +404,27 @@ test('the collector makes the second request after the other sources, five minut
   assert.equal(skipped.hydropacRetry, undefined);
   assert.doesNotMatch(skipped.status.detail, /もう一度/);
 });
+
+test('failed requests are recorded for the operators, not in the public wording', async () => {
+  const page = '<html><head><title>Service Unavailable</title></head><body>maintenance</body></html>';
+  const fresh = {items: [], status: {...hydropacSource, state: 'pending', checkedAt: null, fetchedAt: null, count: 0, pages: 0, detail: ''}};
+  const answers = [() => text(page, 503, 'text/html'), () => text('HYDROPAC IN FORCE AS OF 011420Z DEC 26.\n\nNothing here.')];
+  const fetcher = async () => answers.shift()();
+  const first = await collectHydropacSource(hydropacSource, fresh, {fetcher, budget: budget(), now: NOW});
+  const done = await retryHydropacSource(hydropacSource, first, {fetcher, now: NOW + HYDROPAC_RETRY_DELAY_MS});
+  assert.equal(done.status.state, 'error');
+  const [a, b] = done.hydropacFailures;
+  assert.deepEqual({...a, at: 0}, {at: 0, url: 'primary', status: 503, contentType: 'text/html', bytes: null, location: null, head: page.slice(0, 200), check: 'status'});
+  assert.equal(b.url, 'fallback');
+  assert.equal(b.status, 200);
+  assert.equal(b.head, 'HYDROPAC IN FORCE AS OF 011420Z DEC 26. Nothing here.');
+  assert.equal(b.check, 'list: HYDROPAC list has no warnings');
+  assert.doesNotMatch(done.status.detail, /title|HYDROPAC IN FORCE|list:/);
+  const db = freshDb();
+  await db.prepare('INSERT INTO nav_sources (id, data) VALUES (?, ?)').bind('nga-hydropac', JSON.stringify(done)).run();
+  const payload = await navPayload(db);
+  assert.doesNotMatch(JSON.stringify(payload), /Service Unavailable|hydropacFailures/, 'nothing of it reaches the public data');
+  // A connection failure is recorded too, without a body.
+  const net = await collectHydropacSource(hydropacSource, fresh, {fetcher: async () => { throw Object.assign(new TypeError('fetch failed'), {cause: {code: 'EAI_AGAIN'}}); }, budget: budget(), now: NOW});
+  assert.deepEqual({...net.hydropacFailures[0], at: 0}, {at: 0, url: 'primary', status: null, contentType: null, bytes: null, location: null, head: null, check: 'connect: EAI_AGAIN'});
+});
