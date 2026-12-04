@@ -93,7 +93,7 @@ export async function runHydropacMirror({dir, lookup = host => dnsLookup(host), 
       if (response.url && response.url !== url) { const head = await peekBody(response); throw Object.assign(Error('redirect'), {diag: hydropacFailure(now, url, 'redirected response', response, {head})}); }
       if (response.status !== 200) { const head = await peekBody(response); throw Object.assign(Error('HTTP ' + response.status), {diag: hydropacFailure(now, url, 'status', response, {head})}); }
       text = await readCapped(response, HYDROPAC_MAX_BYTES);
-      const {asOf} = splitHydropacList(text); // maintenance pages and other documents throw here
+      const {asOf} = splitHydropacList(text, {fetchedAt: now}); // maintenance pages and other documents throw here
       if (asOf > now + 3 * 3600000) throw Error('in-force time in the future');
       if (meta?.schemaVersion === 1 && Number.isSafeInteger(meta.asOf) && asOf < meta.asOf) throw Error('older list');
       const digest = sha256(text);

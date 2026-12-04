@@ -428,3 +428,39 @@ test('failed requests are recorded for the operators, not in the public wording'
   const net = await collectHydropacSource(hydropacSource, fresh, {fetcher: async () => { throw Object.assign(new TypeError('fetch failed'), {cause: {code: 'EAI_AGAIN'}}); }, budget: budget(), now: NOW});
   assert.deepEqual({...net.hydropacFailures[0], at: 0}, {at: 0, url: 'primary', status: null, contentType: null, bytes: null, location: null, head: null, check: 'connect: EAI_AGAIN'});
 });
+
+// The list as NGA writes it since 2026-12-03: the in-force time and the issue
+// times have no year, and the subscription notice follows on the same line.
+const NO_YEAR = LIST
+  .replace('HYDROPAC IN FORCE AS OF 011420Z DEC 26.\n\nTo receive', 'HYDROPAC IN FORCE AS OF 011420Z DEC. To receive')
+  .replace(/^(\d{6}Z (?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)) \d{2}$/gm, '$1');
+
+test('the list without years reads the same as with them', async () => {
+  assert.match(NO_YEAR.split('\n')[1], /^HYDROPAC IN FORCE AS OF 011420Z DEC\. To receive Broadcast/);
+  assert.ok(!/^\d{6}Z [A-Z]{3} \d{2}$/m.test(NO_YEAR), 'no issue line keeps a year');
+  assert.throws(() => splitHydropacList(NO_YEAR), /in-force time/, 'no year and no fetch time: not read');
+  const fetchedAt = Date.parse('2026-12-01T15:00:00Z');
+  const a = splitHydropacList(NO_YEAR, {fetchedAt}), b = splitHydropacList(LIST);
+  assert.equal(a.asOf, b.asOf);
+  assert.equal(a.warnings.length, 162);
+  assert.deepEqual(a.warnings.map(w => [w.number, w.year, w.dtg]), b.warnings.map(w => [w.number, w.year, w.dtg]), 'issue years come from the warning numbers');
+  const x = await parseHydropacList(NO_YEAR, {listUrl: HYDROPAC_PRIMARY_URL, fetchedAt, now: fetchedAt});
+  const y = await parseHydropacList(LIST, {listUrl: HYDROPAC_PRIMARY_URL, fetchedAt, now: fetchedAt});
+  assert.equal(x.items.length, 27);
+  assert.deepEqual(x.items.map(n => [n.id, n.issued, n.validityPeriods, n.navareaEvidence.cancellationEffects]), y.items.map(n => [n.id, n.issued, n.validityPeriods, n.navareaEvidence.cancellationEffects]));
+});
+
+test('in-force times without a year: nearest to the fetch, never more than a day ahead', () => {
+  const at = s => Date.parse(s);
+  const list = (asOf, n = '1/27') => `HYDROPAC IN FORCE AS OF ${asOf}. To receive Broadcast Warning messages via email.\n\n010101Z JAN\nHYDROPAC ${n}.\nNORTH PACIFIC.\nLIGHT 13-56.81N 124-21.29E UNLIT.\n`;
+  // Across the new year: early January, a December time is last year's.
+  assert.equal(splitHydropacList(list('311420Z DEC'), {fetchedAt: at('2027-01-02T03:00:00Z')}).asOf, at('2026-12-31T14:20:00Z'));
+  assert.equal(splitHydropacList(list('011420Z JAN'), {fetchedAt: at('2027-01-01T15:00:00Z')}).asOf, at('2027-01-01T14:20:00Z'));
+  // Up to a day ahead of the fetch (clocks differ) is accepted; more is refused.
+  assert.equal(splitHydropacList(list('031535Z DEC'), {fetchedAt: at('2026-12-03T10:00:00Z')}).asOf, at('2026-12-03T15:35:00Z'));
+  assert.throws(() => splitHydropacList(list('051200Z DEC'), {fetchedAt: at('2026-12-03T10:00:00Z')}), /in-force time/);
+  // A written year is used as before.
+  assert.equal(splitHydropacList(list('031535Z DEC 26'), {fetchedAt: at('2027-06-01T00:00:00Z')}).asOf, at('2026-12-03T15:35:00Z'));
+  // An issue time without a year takes the year of the warning's number.
+  assert.equal(splitHydropacList(list('011420Z JAN', '1/27'), {fetchedAt: at('2027-01-01T15:00:00Z')}).warnings[0].dtg, '010101Z JAN 27');
+});

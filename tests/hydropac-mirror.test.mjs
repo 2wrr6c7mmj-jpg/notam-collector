@@ -168,3 +168,18 @@ test('failed requests are recorded with what they answered, a few at most', asyn
   assert.ok(!/\n/.test(maintenance.head) && maintenance.head.length <= 200);
   assert.match(maintenance.check, /^list: HYDROPAC list is an HTML page/);
 });
+
+test('the mirror keeps a list written without years', async () => {
+  const d = dir();
+  const noYear = LIST.replace('HYDROPAC IN FORCE AS OF 011420Z DEC 26.\n\nTo receive', 'HYDROPAC IN FORCE AS OF 011420Z DEC. To receive').replace(/^(\d{6}Z [A-Z]{3}) \d{2}$/gm, '$1');
+  const r = await runHydropacMirror(harness({answers: [() => text('<html>down</html>', 503, 'text/html'), () => text(noYear)]}).opts(d));
+  assert.equal(r.action, 'updated');
+  assert.equal(r.asOf, AS_OF);
+  assert.equal(readFileSync(path.join(d, MIRROR_FILES.list), 'utf8'), noYear, 'kept verbatim');
+  // And the collector reads the copy with the copy's fetch time.
+  const mirror = readHydropacMirror(d);
+  const empty = {items: [], status: {...hydropacSource, state: 'error', checkedAt: T, fetchedAt: null, count: 0, pages: 0, detail: ''}};
+  const used = await useHydropacMirror(hydropacSource, empty, mirror, T + 3600000);
+  assert.equal(used.items.length, 27);
+  assert.equal(used.hydropac.asOf, AS_OF);
+});

@@ -97,22 +97,45 @@ function utc(year:number,month:number,day:number,hour=0,minute=0){
 async function sha256(s:string){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
 
 /** Split the in-force list. Throws when the document is not the list (maintenance page, HTML, truncated). */
-export function splitHydropacList(raw:string){
+/**
+ * A date-time group without a year ("031535Z DEC"), read against the time the
+ * list was fetched: of this year and the year before, the one nearest to it.
+ * More than a day ahead of the fetch is refused (null), as is a fetch time
+ * that is not known.
+ */
+export function dtgWithoutYear(dtg:string,reference:number|undefined){
+ const m=dtg.trim().toUpperCase().match(new RegExp(`^(\\d{2})(\\d{2})(\\d{2})Z\\s+${MON}$`));
+ if(!m||!Number.isFinite(reference))return null;
+ const y=new Date(reference!).getUTCFullYear(),candidates=[y-1,y,y+1].map(year=>utc(year,MONTHS.indexOf(m[4]),+m[1],+m[2],+m[3])).filter((t):t is number=>t!==null);
+ if(!candidates.length)return null;
+ const nearest=candidates.reduce((a,b)=>Math.abs(b-reference!)<Math.abs(a-reference!)?b:a);
+ return nearest>reference!+DAY?null:nearest;
+}
+/**
+ * Split the in-force list. Throws when the document is not the list
+ * (maintenance page, HTML, truncated). The in-force time is written with a
+ * year ("011420Z DEC 26.") or, since 2026-12-03, without one and followed on
+ * the same line by the subscription notice ("031535Z DEC. To receive …");
+ * a time without a year is read against fetchedAt.
+ */
+export function splitHydropacList(raw:string,context:{fetchedAt?:number}={}){
  const text=raw.replace(/\r\n?/g,'\n');
  if(/^\s*</.test(text)||/<(?:html|body|head)\b/i.test(text.slice(0,4000)))throw Error('HYDROPAC list is an HTML page');
- const head=text.split('\n').slice(0,6).join('\n').match(/^\s*HYDROPAC IN FORCE AS OF (\d{6}Z [A-Z]{3} \d{2})\.?\s*$/m);
- const asOf=head?navareaUtcDtg(head[1]):null;
+ const head=text.split('\n').slice(0,6).join('\n').match(new RegExp(`^\\s*HYDROPAC IN FORCE AS OF (\\d{6}Z ${MON})(?: (\\d{2}|20\\d{2}))?\\.?(?=\\s|$)`,'m'));
+ const asOf=!head?null:head[3]?navareaUtcDtg(`${head[1]} ${head[3]}`):dtgWithoutYear(head[1],context.fetchedAt);
  if(asOf===null)throw Error('HYDROPAC in-force time missing');
  const lines=text.split('\n');
  const header=/^\s*HYDROPAC\s+(\d{1,5})\/(\d{2})(?:\s*\([0-9A-Z]{1,6}\))?\.?\s*$/;
- const dtg=new RegExp(`^\\s*(\\d{6}Z\\s+${MON}\\s+\\d{2})\\s*$`);
+ const dtg=new RegExp(`^\\s*(\\d{6}Z\\s+${MON})(?:\\s+(\\d{2}))?\\s*$`);
  const starts:{line:number;header:number;dtg:string|null;m:RegExpMatchArray}[]=[];let unrecognized=0;
  for(let i=0;i<lines.length;i++){
   const m=lines[i].match(header);
   if(!m){if(i>2&&/^\s*HYDROPAC\s+\d/.test(lines[i]))unrecognized++;continue;}
   let j=i-1;while(j>=0&&!lines[j].trim())j--;
   const d=j>=0?lines[j].match(dtg):null;
-  starts.push({line:d?j:i,header:i,dtg:d?d[1].replace(/\s+/g,' '):null,m});
+  // An issue time without a year takes the year of the warning's own number
+  // (HYDROPAC n/yy is numbered by the year it was issued in).
+  starts.push({line:d?j:i,header:i,dtg:d?`${d[1].replace(/\s+/g,' ')} ${d[3]??m[2]}`:null,m});
  }
  const warnings:HydropacListEntry[]=starts.map((s,k)=>({number:+s.m[1],year:2000+ +s.m[2],dtg:s.dtg,header:lines[s.header].trim(),body:lines.slice(s.header+1,k+1<starts.length?starts[k+1].line:lines.length).join('\n').trim()}));
  if(!warnings.length)throw Error('HYDROPAC list has no warnings');
@@ -330,7 +353,7 @@ export async function parseHydropacWarning(entry:HydropacListEntry,context:{asOf
 }
 
 export async function parseHydropacList(raw:string,context:{listUrl:string;fetchedAt:number;now:number;previous?:HydropacNotice[]}){
- const list=splitHydropacList(raw),prior=new Map((context.previous||[]).map(n=>[n.id,n]));
+ const list=splitHydropacList(raw,{fetchedAt:context.fetchedAt}),prior=new Map((context.previous||[]).map(n=>[n.id,n]));
  const items:HydropacNotice[]=[],seen=new Set<string>();let duplicates=0;
  for(const entry of list.warnings){
   const id=hydropacId(entry.number,entry.year);
