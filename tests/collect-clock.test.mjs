@@ -81,6 +81,19 @@ test('a refused token stops the clock; other errors are counted', async () => {
   assert.ok(counts.failures >= 10);
 });
 
+test('a rate limit near the end does not keep the clock past its run time', async () => {
+  const start = Z('2026-12-02T09:00:00Z');
+  const f = fakeGitHub(start);
+  const lastCollectionAt = f.gh.lastCollectionAt;
+  f.gh.lastCollectionAt = async () => {
+    if (f.clock() - start >= 325 * MIN) throw Object.assign(new Error('GitHub rate limit (HTTP 429)'), {retryAfterMs: 60 * MIN});
+    return lastCollectionAt();
+  };
+  const counts = await runClock({gh: f.gh, clock: f.clock, sleep: f.sleep, log: () => {}});
+  assert.ok(counts.failures >= 1);
+  assert.ok(f.clock() - start <= RUN_MS + 1000, `ended at ${(f.clock() - start) / MIN} min`);
+});
+
 test('handover starts one next run unless one is already waiting', async () => {
   const calls = [];
   const gh = {active: async (w, except) => { calls.push(['active', w, except]); return false; }, dispatch: async w => calls.push(['dispatch', w])};

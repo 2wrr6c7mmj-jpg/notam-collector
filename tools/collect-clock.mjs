@@ -103,11 +103,12 @@ export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(
     } catch (error) {
       if (error.refused) throw error;
       counts.failures++;
-      // Wait out a rate limit (at most an hour) before the next call.
-      if (error.retryAfterMs) { const until = clock() + Math.min(error.retryAfterMs, HOUR); nextCheck = Math.max(nextCheck, until); nextMirror = Math.max(nextMirror, until); }
+      // Wait out a rate limit (at most an hour, and not past the run's end,
+      // so the job does not time out before the handover) before the next call.
+      if (error.retryAfterMs) { const until = Math.min(clock() + Math.min(error.retryAfterMs, HOUR), start + runMs); nextCheck = Math.max(nextCheck, until); nextMirror = Math.max(nextMirror, until); }
       log(`::warning title=collection clock::${String(error.message).slice(0, 200)}`);
     }
-    await sleep(Math.max(1000, Math.min(nextCheck, mirror ? nextMirror : nextCheck) - clock()));
+    await sleep(Math.max(1000, Math.min(nextCheck, mirror ? nextMirror : nextCheck, start + runMs) - clock()));
   }
   return counts;
 }
