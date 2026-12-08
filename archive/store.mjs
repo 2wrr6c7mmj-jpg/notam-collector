@@ -385,10 +385,14 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     const fresh = [],
       freshIndex = files.length;
     const refOf = (t, key) => {
+      // An unchanged element keeps the line it had. The same text can also be
+      // in another group's file (an MSIL entry and a maritime notice alike);
+      // taking that line would make this group's reader fetch that file too.
+      const base = prevByKey.get(key);
+      if (base && textAt(files, ...base) === t) return base;
       const hit = byText.get(t);
       if (hit) return hit;
       let line = t;
-      const base = prevByKey.get(key);
       if (base && depth(...base) < opt.maxChain) {
         try {
           const baseValue = JSON.parse(textAt(files, ...base));

@@ -327,3 +327,42 @@ test('a tree written before per-group rewrites carries on, and a small group is 
   assert.ok(rewrites <= 2, `base files rewritten ${rewrites} times in 26 points`);
   for (const sha of shas) assert.equal(sha256(rebuild(dir, pointBySha(dir, sha).point).bytes), sha);
 });
+
+test('an element whose text another group also holds keeps its own group line', () => {
+  // Some MSIL entries carry the same text as a maritime notice. Each must stay
+  // on its own group's line, or its group's reads take in the other base file
+  // and the group's base is rewritten at every point.
+  const dir = tmp();
+  let n = 0;
+  const item = k => ({id: `${k}${n++}`, text: `${k} ${'x'.repeat(200)} ${n}`});
+  const av = Array.from({length: 40}, () => item('A'));
+  const mar = Array.from({length: 30}, () => item('M'));
+  const rewrites = [];
+  const shas = [];
+  for (let i = 0; i < 12; i++) {
+    av.push(item('A'));
+    av.shift();
+    mar[i].text += '!';
+    const buildAt = new Date(T0 + i * H2).toISOString();
+    const bytes = Buffer.from(
+      JSON.stringify({
+        buildAt,
+        aviation: {items: av},
+        maritime: {items: mar, sources: [{id: 's', at: i}], integration: {items: mar.slice(20)}},
+        msil: {items: [{identity: 'x', t: 'y'}]},
+      }),
+    );
+    const result = record(dir, {manifest: {sha256: sha256(bytes), buildAt, file: 'x'}, bytes}, {readFloor: 0});
+    if (i) rewrites.push(...result.rebasedGroups);
+    shas.push(result.sha256);
+    const point = readPoint(dir, result.point);
+    const pools = pointRefs(point, point.delta ? readPoint(dir, point.delta.from) : null);
+    for (const {path: poolPath, flat} of pools)
+      for (let k = 0; k < flat.length; k += 2) {
+        const file = point.files[flat[k]];
+        if (file.tier === BASE_TIER) assert.equal(file.group, groupOf(poolPath), `${poolPath} on ${file.name}`);
+      }
+  }
+  assert.ok(!rewrites.includes('msil'), `rewritten after the first point: ${rewrites.join(', ')}`);
+  for (const sha of shas) assert.equal(sha256(rebuild(dir, pointBySha(dir, sha).point).bytes), sha);
+});
