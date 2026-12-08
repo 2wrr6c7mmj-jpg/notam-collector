@@ -1,15 +1,26 @@
 name: Archive published NOTAM Watch snapshots
-run-name: archive-${{ github.event_name }}
+# archive-clock: started by the collection clock; otherwise the event.
+run-name: archive-${{ inputs.clock && 'clock' || github.event_name }}
+# NOTAM Watch publishes every 2 h, starting around :13 past odd UTC hours and
+# finishing a few minutes later. A publication replaced before any run reads
+# it is missed; only the live one can be read. GitHub drops most scheduled
+# runs of this repository (2026-12-03 to 12-08: 24 of the 144 due started), so
+# the collection clock starts this workflow after each publication, and again
+# every 45 minutes while that publication is not recorded
+# (tools/collect-clock.mjs). The schedule stays for when the clock is down.
+# A run that finds the snapshot already recorded writes nothing.
+# Stop the clock's starts: set the repository variable ARCHIVE_CLOCK to "off"
+# (README). The schedule and a run started by hand go on.
 on:
   schedule:
-    # NOTAM Watch publishes every 2 h, starting around :13 past odd UTC hours
-    # and finishing a few minutes later. The main slot follows it; the second
-    # slot catches a late publication or a scheduled run GitHub dropped. A run
-    # that finds the snapshot already recorded writes nothing. A publication
-    # replaced before any run reads it is missed; only the live one can be read.
     - cron: '41 1-23/2 * * *'
     - cron: '7 0-22/2 * * *'
   workflow_dispatch:
+    inputs:
+      clock:
+        description: 'Started by the collection clock (skipped while the repository variable ARCHIVE_CLOCK is "off")'
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -17,6 +28,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   archive:
+    # A clock that began before ARCHIVE_CLOCK was set to "off" still starts
+    # runs until it ends; those runs are skipped here.
+    if: ${{ !(inputs.clock && vars.ARCHIVE_CLOCK == 'off') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

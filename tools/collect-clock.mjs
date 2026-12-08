@@ -11,6 +11,19 @@
 // the chain is broken; the collection's concurrency group and its 100-minute
 // check keep the two from collecting twice.
 //
+// The clock also starts the recorder of published snapshots (archive.yml)
+// after each publication of NOTAM Watch (UTC odd hours :13), because a
+// publication can only be read until the next one replaces it and the
+// recorder's own schedule started 24 times in 6 days (2026-12-03 to 12-08;
+// 144 were due). The clock reads the archive's newest point from GitHub, not
+// the site: it starts the recorder when that point is older than the latest
+// publication, and again every 45 minutes until it is not. A clock run does
+// not know what the run before it started, so a handover while a publication
+// is not recorded adds one start.
+//
+// This file imports nothing from the repository: collect.yml checks out this
+// one file for `kick`.
+//
 //   node tools/collect-clock.mjs run       (GH_TOKEN, GITHUB_REPOSITORY)
 //   node tools/collect-clock.mjs handover
 //   node tools/collect-clock.mjs kick      (from collect.yml)
@@ -22,6 +35,9 @@ export const SLOT_EVERY = 2 * HOUR, SLOT_OFFSET = 35 * MINUTE;   // UTC even hou
 export const COLLECT_DUE = 100 * MINUTE;    // the collection's own "recent" window
 export const COLLECT_RETRY = 30 * MINUTE;   // a start for a slot is repeated once after this, if still not covered
 export const MIRROR_EVERY = 20 * MINUTE;    // the copy job limits its own requests to NGA
+export const PUBLISH_EVERY = 2 * HOUR, PUBLISH_OFFSET = 73 * MINUTE;   // NOTAM Watch publishes at UTC odd hours :13
+export const ARCHIVE_AFTER = 12 * MINUTE;   // a publication is live about 3 minutes after it starts
+export const ARCHIVE_RETRY = 45 * MINUTE;   // the recorder is started again after this while the publication is not recorded
 export const RUN_MS = 330 * MINUTE;         // 5 h 30 min (the job limit is 6 h)
 export const CHECK_EVERY = 5 * MINUTE;
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
@@ -42,6 +58,25 @@ export function collectionDue({now, lastCollectionAt, active, lastStartFor}) {
   if (Number.isFinite(lastCollectionAt) && (lastCollectionAt >= slot || now - lastCollectionAt < COLLECT_DUE)) return false;
   if (lastStartFor && lastStartFor.slot === slot && now - lastStartFor.at < COLLECT_RETRY) return false;
   return true;
+}
+
+/** The start of NOTAM Watch's latest publication (UTC odd hours :13) at or before now. */
+export function lastPublication(now) {
+  return Math.floor((now - PUBLISH_OFFSET) / PUBLISH_EVERY) * PUBLISH_EVERY + PUBLISH_OFFSET;
+}
+/**
+ * What to do about the recorder at `now`, for the latest publication that is
+ * at least ARCHIVE_AFTER old. `start`: the archive's newest point was built
+ * before that publication began and the recorder was not started for it in
+ * the last ARCHIVE_RETRY (3 starts for one publication in one run of the
+ * clock). `next`: when to look again: for the repeat, or once the next
+ * publication is due.
+ */
+export function archiveStep({now, lastRecordedAt, lastStartFor}) {
+  const publication = lastPublication(now - ARCHIVE_AFTER), nextDue = publication + PUBLISH_EVERY + ARCHIVE_AFTER;
+  if (Number.isFinite(lastRecordedAt) && lastRecordedAt >= publication) return {publication, start: false, next: nextDue};
+  const waiting = Boolean(lastStartFor) && lastStartFor.publication === publication && now - lastStartFor.at < ARCHIVE_RETRY;
+  return {publication, start: !waiting, next: Math.min((waiting ? lastStartFor.at : now) + ARCHIVE_RETRY, nextDue)};
 }
 
 export function github({token, repo, api = 'https://api.github.com', fetcher = fetch}) {
@@ -66,6 +101,11 @@ export function github({token, repo, api = 'https://api.github.com', fetcher = f
       try { const b = await call('GET', '/branches/data'); return Date.parse(b.commit.commit.committer.date); }
       catch (e) { if (/HTTP 404/.test(e.message)) return null; throw e; }
     },
+    /** When the archive's newest point was built (v1/latest.json on the archive branch); null when there is none. */
+    async lastRecordedAt() {
+      try { const file = await call('GET', '/contents/v1/latest.json?ref=archive'); return Date.parse(JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')).buildAt); }
+      catch (e) { if (/HTTP 404/.test(e.message)) return null; throw e; }
+    },
     /** Whether a run of the workflow is waiting or running (besides `except`). */
     async active(workflow, except) {
       for (const status of ACTIVE) {
@@ -78,11 +118,22 @@ export function github({token, repo, api = 'https://api.github.com', fetcher = f
   };
 }
 
-/** One run of the clock. Returns counts; throws when GitHub refuses the token (no handover then). */
-export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), runMs = RUN_MS, mirror = true, log = console.log}) {
+/**
+ * One run of the clock. Returns counts; throws when GitHub refuses the token (no handover then).
+ * `archive`: also start the recorder (the `run` command asks for it unless ARCHIVE_CLOCK is off).
+ */
+export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), runMs = RUN_MS, mirror = true, archive = false, log = console.log}) {
   const start = clock();
   let lastStartFor = null, nextCheck = start, nextMirror = start;
-  const counts = {collections: 0, mirrors: 0, failures: 0};
+  let lastArchiveFor = null, nextArchive = start;
+  const counts = {collections: 0, mirrors: 0, archives: 0, failures: 0};
+  const failed = (error, part = '') => {
+    counts.failures++;
+    // Wait out a rate limit (at most an hour, and not past the run's end,
+    // so the job does not time out before the handover) before the next call.
+    if (error.retryAfterMs) { const until = Math.min(clock() + Math.min(error.retryAfterMs, HOUR), start + runMs); nextCheck = Math.max(nextCheck, until); nextMirror = Math.max(nextMirror, until); nextArchive = Math.max(nextArchive, until); }
+    log(`::warning title=collection clock::${part}${String(error.message).slice(0, 200)}`);
+  };
   while (clock() - start < runMs) {
     const now = clock();
     try {
@@ -102,11 +153,29 @@ export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(
       }
     } catch (error) {
       if (error.refused) throw error;
-      counts.failures++;
-      // Wait out a rate limit (at most an hour, and not past the run's end,
-      // so the job does not time out before the handover) before the next call.
-      if (error.retryAfterMs) { const until = Math.min(clock() + Math.min(error.retryAfterMs, HOUR), start + runMs); nextCheck = Math.max(nextCheck, until); nextMirror = Math.max(nextMirror, until); }
-      log(`::warning title=collection clock::${String(error.message).slice(0, 200)}`);
+      failed(error);
+    }
+    // The recorder comes after the collection and the copy job, on the rounds
+    // they wake the clock for (it adds no wake), and its calls never stop the
+    // clock: a refusal ends only the recorder's starts for this run.
+    if (archive && now >= nextArchive) {
+      try {
+        nextArchive = now + CHECK_EVERY;   // after a failed call: the next round
+        const lastRecordedAt = await gh.lastRecordedAt();
+        const step = archiveStep({now, lastRecordedAt, lastStartFor: lastArchiveFor});
+        if (step.start) {
+          // No check for a waiting run: the recorder's concurrency group keeps
+          // one, and a run that finds the snapshot recorded reads only the manifest.
+          await gh.dispatch('archive.yml', {clock: 'true'});
+          lastArchiveFor = {publication: step.publication, at: now};
+          counts.archives++;
+          log(`archive: newest point ${Number.isFinite(lastRecordedAt) ? new Date(lastRecordedAt).toISOString() : 'none'}, publication of ${new Date(step.publication).toISOString().slice(0, 16)}Z, started archive.yml`);
+        }
+        nextArchive = step.next;
+      } catch (error) {
+        if (error.refused) nextArchive = Infinity;
+        failed(error, 'archive: ');
+      }
     }
     await sleep(Math.max(1000, Math.min(nextCheck, mirror ? nextMirror : nextCheck, start + runMs) - clock()));
   }
@@ -138,10 +207,11 @@ export async function handover({gh, self, log = console.log}) {
  */
 export async function clockCommand({gh, env = process.env, log = console.log, run = runClock}) {
   try {
-    const counts = await run({gh, runMs: Number(env.RUN_MINUTES || 330) * MINUTE, mirror: String(env.NGA_HYDROPAC || '').trim().toLowerCase() !== 'off', log});
+    const off = name => String(env[name] || '').trim().toLowerCase() === 'off';
+    const counts = await run({gh, runMs: Number(env.RUN_MINUTES || 330) * MINUTE, mirror: !off('NGA_HYDROPAC'), archive: !off('ARCHIVE_CLOCK'), log});
     // The clock ran its full time: hand over even if it fails below.
     if (env.GITHUB_ENV) appendFileSync(env.GITHUB_ENV, 'CLOCK_RAN=1\n');
-    log(`::notice title=collection clock::collection started ${counts.collections} times, copy job ${counts.mirrors} times, failures ${counts.failures}`);
+    log(`::notice title=collection clock::collection started ${counts.collections} times, copy job ${counts.mirrors} times, recorder ${counts.archives ?? 0} times, failures ${counts.failures}`);
     if (counts.failures > 20) { log('::error title=collection clock::too many failures'); return 1; }
     return 0;
   } catch (error) {

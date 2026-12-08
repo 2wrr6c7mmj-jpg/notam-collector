@@ -8,6 +8,10 @@ run-name: collect-clock-${{ github.event_name }}
 # with the job token does start runs). The schedule below restarts the chain
 # when it breaks; the concurrency group keeps one clock running and at most
 # one waiting. The collection's and the copy job's own schedules stay as well.
+# The clock also starts the recorder of published snapshots (archive.yml) after
+# each publication of NOTAM Watch, and again every 45 minutes while that
+# publication is not recorded; the repository variable ARCHIVE_CLOCK set to
+# "off" stops those starts only (README).
 # Stop: set the repository variable COLLECT_RELAY to "off" and cancel the
 # running "Collection clock" run (README). Each collection also starts the
 # clock when none is running or waiting (collect.yml, job "clock").
@@ -38,6 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NGA_HYDROPAC: ${{ vars.NGA_HYDROPAC }}
+          ARCHIVE_CLOCK: ${{ vars.ARCHIVE_CLOCK }}
         run: node tools/collect-clock.mjs run
       # Also after a clock that ran its full time and then failed (too many API
       # failures, rate limits; it marks CLOCK_RAN), so the chain goes on. Not
