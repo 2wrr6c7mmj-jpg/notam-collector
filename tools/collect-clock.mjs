@@ -130,14 +130,16 @@ export async function handover({gh, self, log = console.log}) {
 }
 
 /**
- * The `run` command. Returns the exit code. A refused token writes
- * CLOCK_REFUSED=1 to $GITHUB_ENV, so the handover step does not start a next
- * run that would be refused again a minute later; a run that failed only on
- * rate limits still hands over.
+ * The `run` command. Returns the exit code. A clock that ran its full time
+ * writes CLOCK_RAN=1 to $GITHUB_ENV, so a run that failed only on rate limits
+ * still hands over; a clock that stopped early (a startup error) does not, and
+ * a refused token also writes CLOCK_REFUSED=1.
  */
 export async function clockCommand({gh, env = process.env, log = console.log, run = runClock}) {
   try {
     const counts = await run({gh, runMs: Number(env.RUN_MINUTES || 330) * MINUTE, mirror: String(env.NGA_HYDROPAC || '').trim().toLowerCase() !== 'off', log});
+    // The clock ran its full time: hand over even if it fails below.
+    if (env.GITHUB_ENV) appendFileSync(env.GITHUB_ENV, 'CLOCK_RAN=1\n');
     log(`::notice title=collection clock::collection started ${counts.collections} times, copy job ${counts.mirrors} times, failures ${counts.failures}`);
     if (counts.failures > 20) { log('::error title=collection clock::too many failures'); return 1; }
     return 0;

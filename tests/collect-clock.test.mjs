@@ -140,9 +140,10 @@ test('a collection starts the clock only when none is running or waiting', async
   assert.deepEqual(calls, ['collect-clock.yml', 'dispatch collect-clock.yml']);
 });
 
-test('workflows: the handover runs after a failed clock but not a cancelled one; the kick is a job of its own', () => {
+test('workflows: the handover runs after a clock that ran its time (even failed), not after a cancelled, skipped or early-failed one; the kick is a job of its own', () => {
   const clock = readFileSync(new URL('../.github/workflows/collect-clock.yml', import.meta.url), 'utf8');
-  assert.ok(clock.includes("- name: Hand over to the next run\n        if: ${{ !cancelled() && env.CLOCK_REFUSED != '1' && vars.COLLECT_RELAY != 'off' }}"));
+  assert.ok(clock.includes("- name: Run the clock\n        id: clock\n"));
+  assert.ok(clock.includes("- name: Hand over to the next run\n        if: ${{ !cancelled() && (steps.clock.outcome == 'success' || env.CLOCK_RAN == '1') && env.CLOCK_REFUSED != '1' && vars.COLLECT_RELAY != 'off' }}"));
   const collect = readFileSync(new URL('../.github/workflows/collect.yml', import.meta.url), 'utf8');
   const [top, job] = collect.split(/\n  clock:\n/);
   assert.ok(job, 'collect.yml has a clock job');
@@ -155,17 +156,20 @@ test('workflows: the handover runs after a failed clock but not a cancelled one;
   assert.match(job, /node tools\/collect-clock\.mjs kick/);
 });
 
-test('a refused token marks the run so it does not hand over; rate limits still hand over', async () => {
+test('a clock that ran its time marks CLOCK_RAN (rate limits still hand over); a refused token or an early error does not', async () => {
   const envFile = path.join(mkdtempSync(path.join(tmpdir(), 'cc-')), 'env');
   writeFileSync(envFile, '');
   const refused = async () => { throw Object.assign(new Error('GitHub refused (HTTP 403)'), {refused: true}); };
   assert.equal(await clockCommand({gh: {}, env: {GITHUB_ENV: envFile}, log: () => {}, run: refused}), 1);
-  assert.equal(readFileSync(envFile, 'utf8'), 'CLOCK_REFUSED=1\n');
+  assert.equal(readFileSync(envFile, 'utf8'), 'CLOCK_REFUSED=1\n', 'not CLOCK_RAN');
   const envFile2 = path.join(mkdtempSync(path.join(tmpdir(), 'cc-')), 'env');
   writeFileSync(envFile2, '');
   const limited = async () => ({collections: 0, mirrors: 0, failures: 25});
   assert.equal(await clockCommand({gh: {}, env: {GITHUB_ENV: envFile2}, log: () => {}, run: limited}), 1, 'failed');
-  assert.equal(readFileSync(envFile2, 'utf8'), '', 'but not marked: the handover runs');
+  assert.equal(readFileSync(envFile2, 'utf8'), 'CLOCK_RAN=1\n', 'but it ran its time: the handover runs');
   assert.equal(await clockCommand({gh: {}, env: {GITHUB_ENV: envFile2}, log: () => {}, run: async () => ({collections: 1, mirrors: 1, failures: 0})}), 0);
-  await assert.rejects(clockCommand({gh: {}, env: {}, log: () => {}, run: async () => { throw new Error('bug'); }}), /bug/);
+  const envFile3 = path.join(mkdtempSync(path.join(tmpdir(), 'cc-')), 'env');
+  writeFileSync(envFile3, '');
+  await assert.rejects(clockCommand({gh: {}, env: {GITHUB_ENV: envFile3}, log: () => {}, run: async () => { throw new Error('bug'); }}), /bug/);
+  assert.equal(readFileSync(envFile3, 'utf8'), '', 'an early failure is not marked: no handover');
 });
