@@ -4,7 +4,7 @@ run-name: archive-${{ inputs.clock && 'clock' || github.event_name }}
 # NOTAM Watch publishes every 2 h, starting around :13 past odd UTC hours and
 # finishing a few minutes later. A publication replaced before any run reads
 # it is missed; only the live one can be read. GitHub drops most scheduled
-# runs of this repository (2026-12-03 to 12-08: 24 of the 144 due started), so
+# runs of this repository (2026-12-03 to 12-07: 22 of the 120 due started), so
 # the collection clock starts this workflow after each publication, and again
 # every 45 minutes while that publication is not recorded
 # (tools/collect-clock.mjs). The schedule stays for when the clock is down.
