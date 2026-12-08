@@ -20,6 +20,12 @@
 // "merged" file holding only the lines still used. When unused bytes
 // outweigh used ones, everything is written into fresh base files (one per
 // group). This keeps both the files per point and the bytes per year small.
+//
+// A reader that shows one tab fetches only the files holding that tab's
+// lines. New and merged files mix every group, so a group whose notices turn
+// over fast would make its tab fetch ever more of them. A group's base file
+// is therefore also rewritten on its own, once the files a reader of that
+// group has to fetch outweigh readFactor times that base file.
 import {createHash} from 'node:crypto';
 import {gzipSync, gunzipSync} from 'node:zlib';
 import fs from 'node:fs';
@@ -37,8 +43,13 @@ export const POOLED_PATHS = [
 ];
 export const ROOT = 'v1';
 export const BASE_TIER = 99;
-export const DEFAULTS = {maxFiles: 24, deadRatio: 1, patchRatio: 0.8, maxChain: 12};
+export const DEFAULTS = {maxFiles: 24, deadRatio: 1, patchRatio: 0.8, maxChain: 12, readFactor: 2, readFloor: 131072};
 const FRAME_KEY = '$frame';
+/** The pooled arrays each tab of the site shows; every tab also needs the frame. */
+export const TABS = {
+  aviation: ['aviation.items'],
+  maritime: ['maritime.items', 'maritime.sources', 'maritime.integration.items', 'msil.items'],
+};
 
 const sha256 = data => createHash('sha256').update(data).digest('hex');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -148,6 +159,7 @@ const elementKey = (poolPath, text, position) => {
   return `${poolPath}\n#${position}`;
 };
 
+const pack = lines => gzipSync(Buffer.from(lines.map(l => l + '\n').join(''), 'utf8'), {level: 9});
 const isPatch = line => line.startsWith('~');
 const patchOf = line => JSON.parse(line.slice(1));
 /** [file index, line] of the base of the patch at files[fi]; "f": "" names the patch's own file. */
@@ -248,6 +260,27 @@ function mergeFiles(files, refs, chosen, create, textAt, want = null) {
   return {files: [...files, create(lines)], refs: next};
 }
 
+/**
+ * What a reader showing each tab fetches for a point: the entry files holding
+ * the frame, the tab's pooled arrays and the bases of their patches.
+ * `files` carry their lines; `listed` is the point's file list (sizes).
+ */
+export function tabReads(point, files, pools, listed = point.files) {
+  const out = {};
+  for (const [tab, paths] of Object.entries(TABS)) {
+    const refs = point.raw ? [...point.raw] : [...point.frame];
+    for (const {path: poolPath, flat} of pools) if (paths.includes(poolPath)) for (const n of flat) refs.push(n);
+    const used = usage(files, refs);
+    out[tab] = {files: 0, bytes: 0};
+    used.forEach((lines, fi) => {
+      if (!lines.size) return;
+      out[tab].files++;
+      out[tab].bytes += listed[fi].bytes;
+    });
+  }
+  return out;
+}
+
 /** Drop files no ref uses; renumber refs. */
 function dropUnused(files, refs) {
   const used = usage(files, refs);
@@ -288,10 +321,22 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
   const keyPath = prev?.delta ? prev.delta.from : top?.point;
   const keyframe = prev && !prev.raw ? (prev.delta ? readPoint(dir, keyPath) : prev) : null;
   const prevPools = prev && !prev.raw ? pointRefs(prev, keyframe) : [];
-  let files = prev && !prev.raw ? prev.files.map(f => ({...loadEntryFile(dir, f), tier: f.tier, group: f.group})) : [];
+  let files =
+    prev && !prev.raw
+      ? prev.files.map(f => ({...loadEntryFile(dir, f), tier: f.tier, group: f.group, bytes: f.bytes}))
+      : [];
   const byText = new Map();
   // Unused lines can be patches whose base file is gone; only used lines must resolve.
-  const used = usage(files, prev && !prev.raw ? [prev.frame, ...prevPools.map(p => p.flat)].flat() : []);
+  const prevRefs = prev && !prev.raw ? [prev.frame, ...prevPools.map(p => p.flat)].flat() : [];
+  const used = usage(files, prevRefs);
+  // The lines the previous point used come first. After one group's base was
+  // rewritten, the same text is also in an older file that other groups still
+  // need; an unchanged element must stay on the rewritten line, or the next
+  // point sends its readers back to the older file.
+  for (let i = 0; i < prevRefs.length; i += 2) {
+    const t = textAt(files, prevRefs[i], prevRefs[i + 1]);
+    if (!byText.has(t)) byText.set(t, [prevRefs[i], prevRefs[i + 1]]);
+  }
   files.forEach((f, fi) =>
     f.lines.forEach((line, li) => {
       let t;
@@ -327,6 +372,8 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
   let point;
   let newElements = 0;
   let rebased = true;
+  const rebasedGroups = [];
+  let flatRefs = null; // [{path, flat}] of the new point, for the per-tab report
   if (!parts) {
     // Not in the expected form: keep the snapshot whole; the next point starts afresh.
     files = [makeFile(BASE_TIER, 'raw', [JSON.stringify(text)])];
@@ -391,7 +438,15 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
       files = dropUnused(files, refs);
     }
 
-    // Everything into new base files when unused bytes outweigh used ones.
+    // New base files. For every group when unused bytes outweigh used ones.
+    // Otherwise for each group whose reader fetches more than readFactor
+    // times its base file (every file holding one of its lines or the base
+    // of one of its patches, at its size on the wire). A base file smaller
+    // than readFloor counts as that size: a group of a few lines is not
+    // rewritten at every point. The rest (the frame
+    // and the source listings) is small and changes at every point; it is
+    // rewritten along with any group, so that a tab read right after its
+    // rewrite does not need the older files for the frame alone.
     rebased = false;
     {
       const used = usage(files, refs);
@@ -403,19 +458,37 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
           else dead += line.length;
         }),
       );
-      if (!files.some(f => f.tier === BASE_TIER) || dead > live * opt.deadRatio) {
-        for (const group of new Set(groups)) {
-          const want = new Set();
-          for (let i = 0; i < refs.length; i += 2) if (groups[i / 2] === group) want.add(i);
-          ({files, refs} = mergeFiles(files, refs, null, lines => makeFile(BASE_TIER, group, lines), textAt, want));
+      const all = !files.some(f => f.tier === BASE_TIER) || dead > live * opt.deadRatio;
+      const refsOf = group => {
+        const mine = [];
+        for (let i = 0; i < refs.length; i += 2) if (groups[i / 2] === group) mine.push(refs[i], refs[i + 1]);
+        return mine;
+      };
+      const packedSize = f => (f.bytes ??= (f.packed = pack(f.lines)).byteLength);
+      const due = new Set();
+      for (const group of new Set(groups)) {
+        if (all) due.add(group);
+        else if (group !== 'meta') {
+          const mine = usage(files, refsOf(group));
+          const base = files.find((f, fi) => f.tier === BASE_TIER && f.group === group && mine[fi].size);
+          const cost = files.reduce((n, f, fi) => n + (mine[fi].size ? packedSize(f) : 0), 0);
+          if (cost > Math.max(base ? packedSize(base) : 0, opt.readFloor) * opt.readFactor) due.add(group);
         }
-        files = dropUnused(files, refs);
+      }
+      if (due.size) due.add('meta');
+      for (const group of new Set(groups)) {
+        if (!due.has(group)) continue;
+        const want = new Set();
+        for (let i = 0; i < refs.length; i += 2) if (groups[i / 2] === group) want.add(i);
+        ({files, refs} = mergeFiles(files, refs, null, lines => makeFile(BASE_TIER, group, lines), textAt, want));
         rebased = true;
+        rebasedGroups.push(group);
       }
     }
     files = dropUnused(files, refs);
     // Refs: in full, or as changes from the day's full point while no files
     // were merged and the changes are much shorter.
+    flatRefs = pools.map(p => ({path: p.path, flat: refs.slice(p.start, p.end)}));
     const full = pools.map(p => ({path: p.path, refs: encodeRefs(refs.slice(p.start, p.end))}));
     point = {frame: refs.slice(0, 2), pools: full};
     if (keyframe && !merged && !rebased && stamp(keyframe.buildAt).day === when.day) {
@@ -435,7 +508,7 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
   let written = 0;
   const listed = files.map(f => {
     if (!f.fresh) return prev.files.find(p => p.name === f.name);
-    const packed = gzipSync(Buffer.from(f.lines.map(l => l + '\n').join(''), 'utf8'), {level: 9});
+    const packed = f.packed ?? pack(f.lines);
     writeFile(inArchive(dir, f.name), packed, {once: true});
     written += packed.byteLength;
     return {
@@ -475,6 +548,9 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     point: pointPath,
     newElements,
     rebased,
+    rebasedGroups,
+    // Entry files (count, bytes) a reader showing one tab fetches, besides the point files.
+    tabs: tabReads(point, files, flatRefs ?? [], listed),
     // What a reader fetches for this point: the point, its full point, the entry files.
     readFiles: listed.length + 1 + (point.delta ? 1 : 0),
     readBytes:

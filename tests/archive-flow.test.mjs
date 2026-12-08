@@ -114,6 +114,14 @@ test('record.mjs flow: records, writes the README and outputs, then fetches noth
     `recorded=true\nsha256=${a.manifest.sha256}\nbuild_at=${a.manifest.buildAt}\n`,
   );
   assert.match(fs.readFileSync(summary, 'utf8'), /^Recorded /);
+  // The report says what each tab alone makes a reader fetch.
+  assert.match(
+    fs.readFileSync(summary, 'utf8'),
+    new RegExp(
+      '; the aviation tab alone 2 entry files, \\d+ bytes; ' +
+        'the maritime tab alone 3 entry files, \\d+ bytes\\. New base files: ',
+    ),
+  );
 
   // Same manifest again: only the manifest is fetched, nothing is written.
   site.asked.length = 0;

@@ -4,8 +4,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {execFileSync} from 'node:child_process';
-import {BASE_TIER, ROOT, dayIndex, latest, pointAt, pointBySha, rebuild, record} from '../archive/store.mjs';
-import {applyPatch, decodeRefs, diff, encodeRefs} from '../archive/format.mjs';
+import {
+  BASE_TIER,
+  ROOT,
+  dayIndex,
+  groupOf,
+  latest,
+  loadEntryFile,
+  pointAt,
+  pointBySha,
+  readPoint,
+  rebuild,
+  record,
+} from '../archive/store.mjs';
+import {applyPatch, decodeRefs, diff, encodeRefs, pointRefs, resolver} from '../archive/format.mjs';
 
 import {H2, T0, listFiles, sha256, tmp, world} from './archive-world.mjs';
 
@@ -200,4 +212,118 @@ test('needed.mjs lists the files the next record reads that are not checked out'
       .map(rel => `/${ROOT}/${rel}`)
       .sort(),
   );
+});
+
+// What a reader of one group fetches at a point: every entry file holding
+// one of the group's lines or the base of one of its patches.
+function groupRead(dir, pointPath, group) {
+  const point = readPoint(dir, pointPath);
+  const files = point.files.map(f => loadEntryFile(dir, f));
+  const pools = pointRefs(point, point.delta ? readPoint(dir, point.delta.from) : null);
+  const used = new Set();
+  const mark = (fi, li) => {
+    const line = files[fi].lines[li];
+    used.add(fi);
+    if (!line.startsWith('~')) return;
+    const {f, l} = JSON.parse(line.slice(1));
+    mark(f === '' ? fi : point.files.findIndex(x => x.name === f), l);
+  };
+  const lines = new Map(); // element text -> "file name:line", for this group's elements
+  const resolve = resolver(files);
+  for (const {path: poolPath, flat} of pools) {
+    if (groupOf(poolPath) !== group) continue;
+    for (let i = 0; i < flat.length; i += 2) {
+      mark(flat[i], flat[i + 1]);
+      lines.set(resolve(flat[i], flat[i + 1]), `${point.files[flat[i]].name}:${flat[i + 1]}`);
+    }
+  }
+  const mine = point.files.filter((_, fi) => used.has(fi));
+  return {
+    bytes: mine.reduce((n, f) => n + f.bytes, 0),
+    base: mine.find(f => f.tier === BASE_TIER && f.group === group)?.bytes ?? 0,
+    names: mine.map(f => f.name),
+    lines,
+  };
+}
+
+test('what one group makes a reader fetch stays within readFactor times its base file', () => {
+  const options = {maxFiles: 6, readFactor: 2, readFloor: 0};
+  const run = opts => {
+    const dir = tmp();
+    const w = world(21);
+    const out = [];
+    for (let i = 0; i < 60; i++) {
+      const result = record(dir, i === 0 ? w.snapshot(T0) : w.step(T0 + i * H2), opts);
+      out.push({result, aviation: groupRead(dir, result.point, 'aviation'), dir});
+    }
+    return out;
+  };
+  const points = run(options);
+  for (const {result, aviation} of points) {
+    assert.ok(
+      aviation.bytes <= 2 * aviation.base,
+      `${result.buildAt}: aviation reads ${aviation.bytes} bytes, its base is ${aviation.base}`,
+    );
+    rebuild(points[0].dir, result.point);
+  }
+  // The aviation base was rewritten on its own, several times, and other groups were left alone then.
+  const alone = points.filter(
+    p => p.result.rebasedGroups.includes('aviation') && !p.result.rebasedGroups.includes('maritime'),
+  );
+  assert.ok(alone.length >= 3, `aviation base rewritten alone ${alone.length} times`);
+  // The frame and the source listings are rewritten with it: right after, the aviation tab needs two files.
+  for (const p of alone) {
+    assert.ok(p.result.rebasedGroups.includes('meta'));
+    assert.equal(p.result.tabs.aviation.files, 2);
+    const meta = readPoint(p.dir, p.result.point).files.find(f => f.group === 'meta');
+    assert.equal(p.result.tabs.aviation.bytes, p.aviation.bytes + meta.bytes);
+  }
+  // The report counts each tab's files.
+  const last = points.at(-1).result;
+  assert.ok(last.tabs.maritime.files >= 2 && last.tabs.maritime.bytes > 0);
+  // Without the limit the same world goes past it (the limit is what holds it).
+  const loose = run({...options, readFactor: Infinity});
+  assert.ok(loose.some(p => p.aviation.bytes > 2 * p.aviation.base));
+  assert.ok(loose.every(p => p.result.rebasedGroups.length === 0 || p.result.rebasedGroups.length === 4));
+});
+
+test('after one group gets a new base file, its unchanged elements stay on that file', () => {
+  const dir = tmp();
+  const w = world(22);
+  const options = {maxFiles: 6, readFactor: 2, readFloor: 0};
+  let before = null,
+    checked = 0;
+  for (let i = 0; i < 60; i++) {
+    const result = record(dir, i === 0 ? w.snapshot(T0) : w.step(T0 + i * H2), options);
+    const now = groupRead(dir, result.point, 'aviation');
+    if (before?.alone && !result.rebased) {
+      // The point after aviation alone was rewritten: only its newest file may join the base.
+      const older = now.names.filter(n => n < before.baseName);
+      assert.deepEqual(older, [], 'no file older than the new base is read again');
+      for (const [text, where] of now.lines) if (before.lines.has(text)) assert.equal(where, before.lines.get(text));
+      checked++;
+    }
+    const alone = result.rebasedGroups.includes('aviation') && !result.rebasedGroups.includes('maritime');
+    before = {alone, lines: now.lines, baseName: now.names.find(n => /base-aviation/.test(n))};
+    if (alone) assert.deepEqual(now.names, [before.baseName]);
+  }
+  assert.ok(checked >= 3, `checked ${checked} points that follow a rewrite of the aviation base alone`);
+});
+
+test('a tree written before per-group rewrites carries on, and a small group is not rewritten at every point', () => {
+  const dir = tmp();
+  const w = world(23);
+  const old = {readFactor: Infinity}; // how every point was written before
+  record(dir, w.snapshot(T0), old);
+  for (let i = 1; i < 14; i++) record(dir, w.step(T0 + i * H2), old);
+  const shas = [];
+  let rewrites = 0;
+  for (let i = 14; i < 40; i++) {
+    const snap = w.step(T0 + i * H2);
+    const result = record(dir, snap); // defaults: every base file here is far below readFloor
+    rewrites += result.rebased ? 1 : 0;
+    shas.push(snap.manifest.sha256);
+  }
+  assert.ok(rewrites <= 2, `base files rewritten ${rewrites} times in 26 points`);
+  for (const sha of shas) assert.equal(sha256(rebuild(dir, pointBySha(dir, sha).point).bytes), sha);
 });
