@@ -80,3 +80,45 @@ export const listFiles = dir =>
     .readdirSync(dir, {recursive: true})
     .filter(f => fs.statSync(path.join(dir, f)).isFile())
     .sort();
+
+/**
+ * The manifest the site would publish beside a snapshot: counts,
+ * maritimeContract when the snapshot has one, and the sections (each tab's
+ * JSON without the other tab's top-level members). Written here without the
+ * archive code: parse, drop members, stringify (the snapshot is
+ * JSON.stringify output, so the bytes come back the same).
+ */
+export const SECTIONS = {aviation: ['aviation', 'aviationHistory'], maritime: ['maritime', 'msil']};
+export function sectionOf(bytes, name) {
+  const root = JSON.parse(Buffer.from(bytes).toString('utf8'));
+  const others = Object.entries(SECTIONS).flatMap(([n, keys]) => (n === name ? [] : keys));
+  return Buffer.from(JSON.stringify(Object.fromEntries(Object.entries(root).filter(([k]) => !others.includes(k)))));
+}
+export function published({manifest, bytes}, {sections = true} = {}) {
+  const root = JSON.parse(Buffer.from(bytes).toString('utf8'));
+  return {
+    ...manifest,
+    ...(root.maritimeContract ? {maritimeContract: root.maritimeContract} : {}),
+    counts: {aviation: root.aviation.items.length, maritime: root.maritime.items.length},
+    ...(sections
+      ? {
+          sections: {
+            schemaVersion: 1,
+            kind: 'gzip-json',
+            parts: Object.entries(SECTIONS).map(([name, keys]) => {
+              const decoded = sectionOf(bytes, name);
+              return {
+                name,
+                keys: keys.filter(k => Object.hasOwn(root, k)),
+                file: `snapshot-${manifest.sha256.slice(0, 16)}.${name}-0000000000000000.bin`,
+                sha256: '0'.repeat(64),
+                byteLength: 1,
+                decodedSha256: sha256(decoded),
+                decodedByteLength: decoded.byteLength,
+              };
+            }),
+          },
+        }
+      : {}),
+  };
+}

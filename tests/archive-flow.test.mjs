@@ -7,11 +7,12 @@ import {gzipSync} from 'node:zlib';
 import {ROOT, latest, rebuild, record} from '../archive/store.mjs';
 import {siteReader} from '../archive/snapshot.mjs';
 import {recordLive} from '../archive/live.mjs';
+import {pointPathOf} from '../archive/format.mjs';
 import {H2, T0, listFiles, sha256, tmp, world} from './archive-world.mjs';
 
 const script = name => new URL(`../archive/${name}`, import.meta.url).pathname;
-const needed = dir =>
-  execFileSync(process.execPath, [script('needed.mjs'), dir], {encoding: 'utf8'})
+const needed = (dir, ...args) =>
+  execFileSync(process.execPath, [script('needed.mjs'), ...args, dir], {encoding: 'utf8'})
     .split('\n')
     .filter(Boolean);
 const copy = (from, to, rel) => {
@@ -27,11 +28,16 @@ test('records made in a sparse checkout, as the workflow does, only add files', 
   for (let i = 1; i <= 3; i++) record(full, w.step(T0 + i * H2), options);
   let sawDelta = false;
   for (let i = 4; i <= 12; i++) {
-    // The checkout starts with the indexes and latest.json only; the full
+    // The checkout starts with the day indexes and latest.json only; the full
     // point a delta is based on is absent, and so are all of its files.
     const sparse = tmp();
     copy(full, sparse, `${ROOT}/latest.json`);
     for (const rel of listFiles(path.join(full, ROOT, 'index'))) copy(full, sparse, `${ROOT}/index/${rel}`);
+    // Of the month indexes, only the newest point's month and the current one.
+    const now = new Date(T0 + i * H2 + 600000).toISOString();
+    const months = needed(sparse, '--months', '--now', now);
+    assert.ok(months.length >= 1 && months.length <= 2);
+    for (const p of months) if (fs.existsSync(path.join(full, p))) copy(full, sparse, p.slice(1));
     const top = JSON.parse(fs.readFileSync(path.join(full, ROOT, latest(full).point)));
     sawDelta ||= Boolean(top.delta);
     for (let round = 0; round < 3; round++) for (const p of needed(sparse)) copy(full, sparse, p.slice(1));
@@ -43,14 +49,27 @@ test('records made in a sparse checkout, as the workflow does, only add files', 
         assert.ok(!fs.existsSync(path.join(sparse, ROOT, f.name)), 'files of the full point stay out');
     }
     assert.equal(record(sparse, w.step(T0 + i * H2), options).recorded, true);
-    // Back into the whole tree: new files, or the two that may change.
+    // Back into the whole tree: new files, or the indexes that only gain rows.
     for (const rel of listFiles(sparse)) {
       const target = path.join(full, rel);
-      if (fs.existsSync(target) && !/^v1\/(latest\.json|index\/)/.test(rel))
+      if (fs.existsSync(target) && /^v1\/(index|months)\//.test(rel)) {
+        const was = JSON.parse(fs.readFileSync(target, 'utf8')).points;
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(sparse, rel), 'utf8')).points.slice(0, was.length), was);
+      } else if (fs.existsSync(target) && rel !== 'v1/latest.json')
         assert.deepEqual(fs.readFileSync(path.join(sparse, rel)), fs.readFileSync(target), `${rel} was rewritten`);
       copy(sparse, full, rel);
     }
   }
+  // The month index lists every point, in order, and leads to each point file.
+  const rows = JSON.parse(fs.readFileSync(path.join(full, ROOT, 'months/2026/12.json'), 'utf8')).points;
+  const days = listFiles(path.join(full, ROOT, 'index')).flatMap(
+    rel => JSON.parse(fs.readFileSync(path.join(full, ROOT, 'index', rel), 'utf8')).points,
+  );
+  assert.deepEqual(
+    rows.map(([buildAt, sha]) => pointPathOf(buildAt, sha)),
+    days.map(p => p.point),
+  );
+  assert.equal(latest(full).firstBuildAt, new Date(T0).toISOString());
   assert.ok(sawDelta, 'some runs started from a point that stores only changes');
   const points = listFiles(path.join(full, ROOT, 'points'));
   assert.equal(points.length, 13);

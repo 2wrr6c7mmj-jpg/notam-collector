@@ -3,10 +3,13 @@
 //
 //   v1/latest.json                               newest point (rewritten each record)
 //   v1/index/YYYY/MM/DD.json                     points built that UTC day
+//   v1/months/YYYY/MM.json                       points built that UTC month, one row each (rows only added)
+//   v1/site-legacy.json                          `site` of the points recorded before points kept it (written once)
 //   v1/points/YYYY/MM/DD/HHMMSSZ-<sha16>.json    one point = one snapshot
 //   v1/entries/YYYY/MM/DD/HHMMSSZ-{new,merged,base-<group>}-<hash16>.ndjson.gz
 //
-// Only the first two kinds are rewritten; point and entry files are written
+// Only latest.json, the day indexes and the month indexes are rewritten (the
+// indexes only gain rows at the end); point and entry files are written
 // once and never changed. A point lists every entry file it needs, so reading
 // one snapshot takes its point file (and the day's full point its changes
 // are based on, if any) plus those entry files.
@@ -30,7 +33,25 @@ import {createHash} from 'node:crypto';
 import {gzipSync, gunzipSync} from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
-import {FORMAT, assemble, applyPatch, decompose, diff, diffRefs, encodeRefs, entryLines, pointRefs} from './format.mjs';
+import {
+  FORMAT,
+  SECTION_NAMES,
+  assemble,
+  assembleSection,
+  applyPatch,
+  decompose,
+  diff,
+  diffRefs,
+  encodeRefs,
+  entryLines,
+  monthPathOf,
+  monthText,
+  pointPathOf,
+  pointRefs,
+  sectionKeys,
+  sectionText,
+  stampOf,
+} from './format.mjs';
 
 // Small arrays (aviation.statuses, maritime.integration.merges, ...) stay in
 // the frame, which is itself patched from point to point.
@@ -65,15 +86,7 @@ function writeFile(file, data, {once = false} = {}) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
   fs.writeFileSync(file, data, once ? {flag: 'wx'} : {});
 }
-const stamp = iso => {
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) throw new Error(`bad time ${iso}`);
-  const p = n => String(n).padStart(2, '0');
-  return {
-    day: `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())}`,
-    time: `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`,
-  };
-};
+const stamp = stampOf;
 
 /** Load one entry file listed by a point, checking its hash. */
 export function loadEntryFile(dir, file) {
@@ -290,6 +303,193 @@ function dropUnused(files, refs) {
   keep.forEach((k, i) => (renumber[i] = k ? n++ : -1));
   for (let i = 0; i < refs.length; i += 2) refs[i] = renumber[refs[i]];
   return files.filter((_, i) => keep[i]);
+}
+
+// ---------------------------------------------------------------------------
+// What the site published beside the snapshot (`site` of a point), and the
+// month indexes a reader picks a point from.
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The values the site's manifest gives beside the snapshot, computed from the
+ * snapshot text: counts, the maritime source set (maritimeContract), and per
+ * tab the bytes the site serves for it (sections: name, keys, decodedSha256,
+ * decodedByteLength). sections is null when the snapshot lacks a tab (the site
+ * then publishes none).
+ */
+export function siteOf(text) {
+  const root = JSON.parse(text);
+  const facts = {};
+  if (Array.isArray(root?.aviation?.items) && Array.isArray(root?.maritime?.items))
+    facts.counts = {aviation: root.aviation.items.length, maritime: root.maritime.items.length};
+  if (root && Object.hasOwn(root, 'maritimeContract')) facts.maritimeContract = root.maritimeContract;
+  facts.sections = SECTION_NAMES.every(name => root && Object.hasOwn(root, name))
+    ? SECTION_NAMES.map(name => {
+        const bytes = Buffer.from(sectionText(text, name), 'utf8');
+        return {
+          name,
+          keys: sectionKeys(text, name),
+          decodedSha256: sha256(bytes),
+          decodedByteLength: bytes.byteLength,
+        };
+      })
+    : null;
+  return facts;
+}
+
+/** The parts of manifest.sections a point keeps (the decoded bytes; not the gzip file). */
+const publishedSections = manifest =>
+  Array.isArray(manifest?.sections?.parts)
+    ? manifest.sections.parts.map(({name, keys, decodedSha256, decodedByteLength}) => ({
+        name,
+        keys,
+        decodedSha256,
+        decodedByteLength,
+      }))
+    : undefined;
+
+/**
+ * Compare the values the manifest published with the computed ones.
+ * Returns {site, differs}: site holds every value the manifest has, and only
+ * when each one equals the computed value (else null); differs names the
+ * values that do not. `built`: the sections as a reader builds them from the
+ * archive, which must agree too.
+ *
+ * Every point a reader may open needs sections to check its tab against.
+ * When the manifest has none (an older build, or the site could not make
+ * them), the sections computed from the snapshot are kept, provided the
+ * archive builds the same; `sectionsFrom` says where they come from:
+ * "manifest" (published, and equal) or "snapshot" (computed from the
+ * snapshot whose SHA-256 the manifest published, by the site's rule).
+ */
+export function checkSite(manifest, facts, built = null) {
+  const site = {},
+    differs = [];
+  const take = (key, published, computed) => {
+    if (published === undefined) return;
+    if (computed !== undefined && computed !== null && sameJson(published, computed)) site[key] = computed;
+    else differs.push(key);
+  };
+  take('counts', manifest.counts, facts.counts);
+  take('maritimeContract', manifest.maritimeContract, facts.maritimeContract);
+  const published = publishedSections(manifest);
+  if (published !== undefined) {
+    take('sections', published, facts.sections);
+    if (site.sections) site.sectionsFrom = 'manifest';
+  } else if (facts.sections && built) {
+    site.sections = facts.sections;
+    site.sectionsFrom = 'snapshot';
+  }
+  if (site.sections && !(built && sameJson(built, site.sections))) {
+    delete site.sections;
+    delete site.sectionsFrom;
+    differs.push('sections built from the archive');
+  }
+  return {site: differs.length || !Object.keys(site).length ? null : site, differs};
+}
+
+/** Each tab of a point as a reader builds it from the archive: [{name, keys, decodedSha256, decodedByteLength}]. */
+export function builtSections(point, files, keyframe) {
+  return SECTION_NAMES.map(name => {
+    const text = assembleSection(point, files, keyframe, name);
+    const bytes = Buffer.from(text, 'utf8');
+    return {name, keys: sectionKeys(text, name), decodedSha256: sha256(bytes), decodedByteLength: bytes.byteLength};
+  });
+}
+
+const DAY_FILE = /^\d{4}\/\d{2}\/\d{2}\.json$/;
+/** Day index files (relative to v1/index), oldest first. */
+function dayFiles(dir, month = null) {
+  const base = path.join(dir, ROOT, 'index', ...(month ? month.split('/') : []));
+  if (!fs.existsSync(base)) return [];
+  return fs
+    .readdirSync(base, {recursive: true})
+    .map(f => (month ? `${month}/${f}` : f).split(path.sep).join('/'))
+    .filter(f => DAY_FILE.test(f))
+    .sort();
+}
+
+/** Rows of the month index of `iso` ([buildAt, sha16], oldest first); [] when there is none. */
+export function monthIndex(dir, iso) {
+  const file = path.join(dir, ROOT, monthPathOf(iso));
+  return fs.existsSync(file) ? readJson(file).points : [];
+}
+
+/**
+ * Bring the month index of `iso` up to date from that month's day indexes.
+ * Rows are only added at the end: those built after the last row there.
+ */
+export function updateMonth(dir, iso) {
+  const file = path.join(dir, ROOT, monthPathOf(iso));
+  const rows = monthIndex(dir, iso);
+  const last = rows.length ? Date.parse(rows.at(-1)[0]) : -Infinity;
+  for (const day of dayFiles(dir, stamp(iso).month))
+    for (const p of readJson(path.join(dir, ROOT, 'index', day)).points) {
+      // A reader finds the point file from the row alone.
+      if (p.point !== pointPathOf(p.buildAt, p.sha256)) throw new Error(`${p.point}: not where its row points`);
+      if (Date.parse(p.buildAt) > last) rows.push([p.buildAt, p.sha256.slice(0, 16)]);
+    }
+  writeFile(file, monthText(rows));
+  return rows;
+}
+
+/** Build time of the oldest point: carried in latest.json, else from the oldest day index. */
+function firstBuildAt(dir, top, fallback) {
+  if (top?.firstBuildAt) return top.firstBuildAt;
+  const first = dayFiles(dir)[0];
+  return (first && readJson(path.join(dir, ROOT, 'index', first)).points[0]?.buildAt) || fallback;
+}
+
+export const SITE_LEGACY = 'site-legacy.json';
+
+/**
+ * `site` of every point (from the day indexes) whose point file has no sections:
+ * computed from the rebuilt snapshot, and the tabs also built from the
+ * archive as a reader does; both must agree. `manifests` (by sha256): the
+ * manifests published for some of them; their values must agree too, and
+ * those points are marked "from": "manifest" (else "snapshot"). `build`
+ * stands in for builtSections (tests).
+ */
+export function legacySites(dir, manifests = new Map(), log = () => {}, {build = builtSections} = {}) {
+  const out = [];
+  for (const day of dayFiles(dir))
+    for (const p of readJson(path.join(dir, ROOT, 'index', day)).points) {
+      const {point, bytes} = rebuild(dir, p.point);
+      if (point.site?.sections) continue;
+      const facts = siteOf(bytes.toString('utf8'));
+      const files = point.files.map(f => loadEntryFile(dir, f));
+      const keyframe = point.delta ? readPoint(dir, point.delta.from) : null;
+      const built = build(point, files, keyframe);
+      if (!facts.sections || !sameJson(built, facts.sections))
+        throw new Error(`${p.point}: the tabs built from the archive differ from the snapshot`);
+      const manifest = manifests.get(point.sha256);
+      let from = 'snapshot';
+      if (manifest) {
+        const {site, differs} = checkSite(manifest, facts, built);
+        if (!site?.sections) throw new Error(`${p.point}: the published manifest differs (${differs.join(', ')})`);
+        from = site.sectionsFrom;
+      }
+      const site = {
+        ...(facts.counts ? {counts: facts.counts} : {}),
+        ...(Object.hasOwn(facts, 'maritimeContract') ? {maritimeContract: facts.maritimeContract} : {}),
+        sections: facts.sections,
+        sectionsFrom: from,
+      };
+      out.push({buildAt: point.buildAt, sha256: point.sha256, from, site});
+      log(`${point.buildAt} ${point.sha256.slice(0, 16)}: ${from}`);
+    }
+  return out;
+}
+
+/** Text of v1/site-legacy.json: one point per line, oldest first. */
+export const legacyText = rows => '{"points":[\n' + rows.map(r => JSON.stringify(r)).join(',\n') + '\n]}\n';
+
+/** Write v1/site-legacy.json once; refuses when it exists. */
+export function writeLegacy(dir, rows) {
+  const text = legacyText(rows);
+  writeFile(path.join(dir, ROOT, SITE_LEGACY), text, {once: true});
+  return text;
 }
 
 /**
@@ -524,6 +724,17 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
       lines: f.lines.length,
     };
   });
+  // What the site published beside the snapshot, kept only when the
+  // snapshot and the tabs built from these files give the same values.
+  let site = null,
+    differs = [];
+  try {
+    const facts = siteOf(text);
+    const built = facts.sections ? builtSections({format: FORMAT, files, ...point}, files, keyframe) : null;
+    ({site, differs} = checkSite(manifest, facts, built));
+  } catch (error) {
+    differs = [`not computed: ${error.message}`];
+  }
   point = {
     format: FORMAT,
     sha256: manifest.sha256,
@@ -532,6 +743,7 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     manifestFile: manifest.file,
     recordedAt,
     via,
+    ...(site ? {site} : {}),
     files: listed,
     ...point,
   };
@@ -540,8 +752,10 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
   written += Buffer.byteLength(pointText);
   const entry = {buildAt: manifest.buildAt, sha256: manifest.sha256, point: pointPath};
   const index = [...dayIndex(dir, manifest.buildAt), entry].sort((a, b) => a.buildAt.localeCompare(b.buildAt));
+  const first = firstBuildAt(dir, top, manifest.buildAt);
   writeFile(path.join(dir, ROOT, 'index', `${when.day}.json`), JSON.stringify({points: index}, null, 1) + '\n');
-  writeFile(path.join(dir, ROOT, 'latest.json'), JSON.stringify(entry, null, 1) + '\n');
+  updateMonth(dir, manifest.buildAt);
+  writeFile(path.join(dir, ROOT, 'latest.json'), JSON.stringify({...entry, firstBuildAt: first}, null, 1) + '\n');
 
   // Read everything back from disk before reporting success.
   rebuild(dir, pointPath);
@@ -551,6 +765,9 @@ export function record(dir, {manifest, bytes, recordedAt = new Date().toISOStrin
     buildAt: manifest.buildAt,
     point: pointPath,
     newElements,
+    // The values the manifest published beside the snapshot, as kept in the point (null: none kept).
+    site,
+    siteDiffers: differs,
     rebased,
     rebasedGroups,
     // Entry files (count, bytes) a reader showing one tab fetches, besides the point files.

@@ -81,14 +81,16 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 
 ## 公開データの記録（`archive` ブランチ）
 
-NOTAM Watch が公開したスナップショットを、公開のたびに `archive` ブランチへ記録します（`.github/workflows/archive.yml`）。公開は奇数時（UTC）の13分ごろに始まり、3分ほどで終わります。記録は収集の時計（下記）が公開ごとに奇数時25分過ぎに起動し、その公開が記録されるまで45分おきに起動し直します（1回の公開に3回、時計の交代をはさむと4回まで）。定期実行（奇数時41分・偶数時7分）は時計が止まったときの予備です。公開中の `manifest.json` が指すスナップショット（gzip、または分割）を読み、manifest の `sha256` と一致したものだけを記録します。記録済みなら何も取得せず、何も書きません。コミットは足すだけです。時点と要素のファイルは一度だけ書き（既にあれば止まる）、コミットの前に `v1/latest.json` と `v1/index/` 以外の変更がすべて新しいファイルであることを確かめます。
+NOTAM Watch が公開したスナップショットを、公開のたびに `archive` ブランチへ記録します（`.github/workflows/archive.yml`）。公開は奇数時（UTC）の13分ごろに始まり、3分ほどで終わります。記録は収集の時計（下記）が公開ごとに奇数時25分過ぎに起動し、その公開が記録されるまで45分おきに起動し直します（1回の公開に3回、時計の交代をはさむと4回まで）。定期実行（奇数時41分・偶数時7分）は時計が止まったときの予備です。公開中の `manifest.json` が指すスナップショット（gzip、または分割）を読み、manifest の `sha256` と一致したものだけを記録します。記録済みなら何も取得せず、何も書きません。コミットは足すだけです。時点と要素のファイルは一度だけ書き（既にあれば止まる）、コミットの前に `v1/latest.json`・日の索引・月の一覧以外の変更がすべて新しいファイルであることと、日の索引と月の一覧が前の行をそのまま残して行を足しただけであること（`archive/append-check.mjs`）を確かめます。
 
 | パス | 中身 |
 | --- | --- |
 | `v1/points/YYYY/MM/DD/HHMMSSZ-<sha16>.json` | 1時点（1回の公開）。`sha256`・`buildAt`・組み立てに要る要素ファイルの一覧・要素の並び |
 | `v1/entries/YYYY/MM/DD/…ndjson.gz` | 要素の本文。gzip、1行に1要素。一度書いたら変えない |
 | `v1/index/YYYY/MM/DD.json` | その日（UTC、`buildAt` の日）の時点の一覧 |
-| `v1/latest.json` | 最新の時点 |
+| `v1/months/YYYY/MM.json` | その月（UTC）の時点の一覧。1行が `["<buildAt>","<sha256 の先頭16桁>"]`、古い順。行は末尾に足すだけ |
+| `v1/latest.json` | 最新の時点と、最初の時点の `buildAt`（`firstBuildAt`） |
+| `v1/site-legacy.json` | `site` を持たない時点（下記の追加より前に記録したもの）の `site`。一度だけ書く |
 
 - 通報などの大きな配列（`aviation.items`・`maritime.items`・`maritime.integration.items`・`msil.items`・`maritime.sources`）の要素は、中身が同じなら1回だけ保存します。前の時点から変わった要素は、前の版からの差分（`~` で始まる行。`f` が差分のもとのファイル、`""` なら同じファイル。連なりは12段まで）で保存します。配列の外側（枠）も1つの要素として扱います。
 - 時点ごとに、新しい要素だけの小さいファイル（`new`）を1つ足します。`new` と `merged` が24を超えると、まだ使う行の少ないもの（期限の切れた通報が多いもの）の使う行を、差分の連なりごと1つの `merged` にまとめます。使われない行が使う行より多くなったら、群（航空・海上・海しる・その他）ごとの土台（`base-*`）を書き直します。
@@ -97,6 +99,27 @@ NOTAM Watch が公開したスナップショットを、公開のたびに `arc
 - 1時点の組み立てに要るのは、時点のファイル（変更だけのときは `delta.from` の時点も）と、そこに並ぶ要素ファイルです（平均 約23個・約7 MB、最大 約30個・約13 MB）。
 
 組み立て直しは `archive/rebuild.mjs` で行います。結果の SHA-256 がその時点の `sha256` と一致しなければ止まります。
+
+過去の時点を画面に出すときの読み方（画面の側はこれから）：
+
+1. `v1/latest.json` の `firstBuildAt` と `buildAt` で記録のある範囲を知る。選んだ日時が `firstBuildAt` より前なら、記録は無い。選んだ日時の月の一覧から、その日時以前で最も新しい行を選ぶ（`rowAt`）。月の一覧が無いか、`rowAt` が null（その月の最初の時点より前）なら、前の月の一覧の最後の行を選び、行が見つかるまで `firstBuildAt` の月まで遡る。時点のファイルは行から決まる（`pointPathOf`：`points/YYYY/MM/DD/HHMMSSZ-<sha16>.json`）。
+2. 時点のファイルと、開くタブの行を持つ要素ファイルだけを読み、タブ1つ分の JSON を組み立てる（`archive/format.mjs` の `assembleSection`）。サイトがタブごとに配っているもの（スナップショットから、もう一方のタブの最上位の要素を除いたもの）とバイト単位で同じになる。
+3. その SHA-256 と長さを、時点の `site.sections`（無ければ `v1/site-legacy.json` の同じ `sha256` の行の `site.sections`）の `decodedSha256`・`decodedByteLength` と突き合わせる。どちらにも無い時点（公開された値が記録の側の値と食い違った時点）は、確かめられないので出さない。
+
+時点の `site` は、公開中の manifest に出ている値のうち、記録の側でスナップショットから計算した値と、記録のファイルから組み立てたタブの値の両方が一致したものだけを持ちます：`counts`（航空・海の件数）、`maritimeContract`（海の取得元の組）、`sections`（タブごとの `name`・`keys`・`decodedSha256`・`decodedByteLength`。gzip のファイルの値は持たない）。`sectionsFrom` は `sections` の出どころで、manifest に出ていて一致したものが `"manifest"`。manifest に `sections` が無いとき（タブごとの配信の前の公開や、サイトがタブを作れなかった公開）は、スナップショットからサイトと同じ規則で計算し、記録のファイルから組み立てたタブと一致した値を `"snapshot"` として持ちます（時点は後から書き換えられないので、読む側が突き合わせる値をここで必ず持たせる）。manifest の値がどれか1つでも食い違うか、計算が例外で止まれば `site` は書かず、記録の報告に出します（記録そのものは続けます）。
+
+```json
+"site": {"counts": {"aviation": 3358, "maritime": 7011},
+  "maritimeContract": {"schemaVersion": 1, "profile": "regional-31"},
+  "sections": [
+    {"name": "aviation", "keys": ["aviation"], "decodedSha256": "0bf80b7d…", "decodedByteLength": 7074267},
+    {"name": "maritime", "keys": ["maritime", "msil"], "decodedSha256": "e9a498ac…", "decodedByteLength": 37179690}],
+  "sectionsFrom": "manifest"}
+```
+
+`v1/site-legacy.json` は `archive/site-legacy.mjs` で一度だけ書きます（記録の枝を全部取り出して手元で動かす）。1行が `{"buildAt", "sha256", "from", "site"}` で、`site` の形は時点のものと同じ（`site.sectionsFrom` は `from` と同じ）。対象は `site.sections` を持たない時点。`from` は、公開された manifest と突き合わせられたものが `"manifest"`、そうでないもの（manifest がもう読めない時点）が `"snapshot"`（記録した、公開時と同じ SHA-256 のスナップショットから、サイトと同じ規則で計算した値）。どちらも、記録のファイルから組み立てたタブの値と一致したものだけを書きます。
+
+記録のジョブが取り出すのは、日の索引・最新の時点とその要素ファイルに加えて、最新の時点の月と今の月の一覧だけです（月の一覧を全部は取り出さない）。今の `rebuild.mjs` と `pointBySha` は `v1/index/` だけを読むので、月の一覧と `site-legacy.json` はその外に置いています。
 
 ```sh
 git fetch origin archive && git worktree add ../archive origin/archive

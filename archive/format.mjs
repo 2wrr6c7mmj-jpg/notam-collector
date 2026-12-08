@@ -181,13 +181,13 @@ export function entryLines(text) {
  * files: [{name, lines: string[]}]
  */
 export function resolver(files) {
-  const byName = new Map(files.map((f, i) => [f.name, i]));
+  const byName = new Map(files.map((f, i) => [f?.name, i]));
   const cache = new Map();
   const resolve = (fi, li, depth = 0) => {
     const key = fi * 1e7 + li;
     if (cache.has(key)) return cache.get(key);
     const file = files[fi];
-    if (!file || li < 0 || li >= file.lines.length) throw new Error(`missing entry ${fi}:${li}`);
+    if (!file?.lines || li < 0 || li >= file.lines.length) throw new Error(`missing entry ${fi}:${li}`);
     let text = file.lines[li];
     if (text.startsWith('~')) {
       if (depth > 64) throw new Error('patch chain too deep');
@@ -284,4 +284,150 @@ export function assemble(point, files, keyframe = null) {
     return {path, items};
   });
   return compose(frame, pools);
+}
+
+// ---------------------------------------------------------------------------
+// One tab of the site, and the small index a reader picks a point from.
+//
+// The site serves each tab as a section: the snapshot without the other
+// tab's top-level members, in the snapshot's own key order. A reader of the archive builds the same
+// bytes from the frame and the tab's pooled arrays only, and checks them
+// against the section hash the site published (a point's `site`, or
+// v1/site-legacy.json for points recorded before `site` was kept).
+
+/** Top-level members each tab owns; every other member is in both tabs. */
+export const SECTION_KEYS = {aviation: ['aviation', 'aviationHistory'], maritime: ['maritime', 'msil']};
+export const SECTION_NAMES = Object.keys(SECTION_KEYS);
+const SECTION_OWNED = new Set(Object.values(SECTION_KEYS).flat());
+
+/**
+ * Top-level members of minified JSON object text, by scanning (no parse):
+ * {keys, members: Map(key -> member text `"key":value`)}. Throws unless the
+ * text is one object whose members join back into it.
+ */
+export function topMembers(text) {
+  if (typeof text !== 'string' || text.length < 2 || text[0] !== '{' || text.at(-1) !== '}')
+    throw new Error('not an object');
+  const keys = [],
+    members = new Map();
+  let depth = 0,
+    inString = false,
+    start = 1;
+  const add = stop => {
+    const member = text.slice(start, stop);
+    if (member[0] !== '"') throw new Error('member invalid');
+    let i = 1;
+    while (i < member.length && member[i] !== '"') i += member[i] === '\\' ? 2 : 1;
+    if (member[i + 1] !== ':') throw new Error('member invalid');
+    const key = JSON.parse(member.slice(0, i + 1));
+    if (members.has(key)) throw new Error('duplicate key');
+    keys.push(key);
+    members.set(key, member);
+  };
+  const end = text.length - 1;
+  for (let i = 1; i < end; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') {
+      if (--depth < 0) throw new Error('structure invalid');
+    } else if (c === ',' && depth === 0) {
+      add(i);
+      start = i + 1;
+    }
+  }
+  if (inString || depth !== 0) throw new Error('structure invalid');
+  if (end > 1) add(end);
+  return {keys, members};
+}
+
+/** The tab's own top-level keys present in the text, in order (manifest `keys`). */
+export function sectionKeys(text, name) {
+  if (!Object.hasOwn(SECTION_KEYS, name)) throw new Error(`unknown section ${name}`);
+  const {keys} = topMembers(text);
+  return SECTION_KEYS[name].filter(key => keys.includes(key));
+}
+
+/** The text without the other tabs' top-level members (snapshot or frame). */
+export function sectionText(text, name) {
+  if (!Object.hasOwn(SECTION_KEYS, name)) throw new Error(`unknown section ${name}`);
+  const own = new Set(SECTION_KEYS[name]);
+  const {keys, members} = topMembers(text);
+  return '{' + keys.filter(key => own.has(key) || !SECTION_OWNED.has(key)).map(key => members.get(key)).join(',') + '}';
+}
+
+/** Whether a pooled array (by its path) is part of the tab `name`. */
+export const poolInSection = (poolPath, name) => SECTION_KEYS[name].includes(poolPath.split('.')[0]);
+
+/**
+ * The exact bytes (as text) of one tab of a point, from the frame and that
+ * tab's pooled arrays. `files` is aligned with point.files; an entry file the
+ * tab does not need may be {name, lines: null}. Throws if a needed file is
+ * missing. Equals sectionText(assemble(point, files, keyframe), name).
+ */
+export function assembleSection(point, files, keyframe, name) {
+  if (point.format !== FORMAT) throw new Error('unknown point format');
+  if (files.length !== point.files.length) throw new Error('entry files do not match the point');
+  const resolve = resolver(files);
+  if (point.raw) return sectionText(JSON.parse(resolve(point.raw[0], point.raw[1])), name);
+  const frame = sectionText(resolve(point.frame[0], point.frame[1]), name);
+  const pools = pointRefs(point, keyframe)
+    .filter(({path}) => poolInSection(path, name))
+    .map(({path, flat}) => {
+      const items = [];
+      for (let i = 0; i < flat.length; i += 2) items.push(resolve(flat[i], flat[i + 1]));
+      return {path, items};
+    });
+  const text = compose(frame, pools);
+  if (text.includes(MARK.replace('\u0000', '\\u0000'))) throw new Error('a pooled array of this tab is missing');
+  return text;
+}
+
+/** UTC parts of a build time: day "YYYY/MM/DD", month "YYYY/MM", time "HHMMSSZ". */
+export function stampOf(iso) {
+  const d = new Date(iso);
+  if (typeof iso !== 'string' || !Number.isFinite(d.getTime())) throw new Error(`bad time ${iso}`);
+  const p = n => String(n).padStart(2, '0');
+  const month = `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}`;
+  return {
+    month,
+    day: `${month}/${p(d.getUTCDate())}`,
+    time: `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`,
+  };
+}
+
+/** Path of a point under v1/, from its build time and SHA-256 (or its first 16 hex digits). */
+export function pointPathOf(buildAt, sha) {
+  if (typeof sha !== 'string' || !/^[a-f0-9]{16}([a-f0-9]{48})?$/.test(sha)) throw new Error('bad sha256');
+  const {day, time} = stampOf(buildAt);
+  return `points/${day}/${time}-${sha.slice(0, 16)}.json`;
+}
+
+/** Path of a month index under v1/: months/YYYY/MM.json. */
+export const monthPathOf = buildAt => `months/${stampOf(buildAt).month}.json`;
+
+/**
+ * Text of a month index: one point per line, oldest first,
+ *   {"points":[
+ *   ["2026-12-08T21:14:27.053Z","0842ce53434e68b5"],
+ *   ...
+ *   ]}
+ * Each row is [buildAt, first 16 hex digits of sha256]; pointPathOf gives the
+ * point file. A row is only ever added at the end.
+ */
+export function monthText(rows) {
+  return '{"points":[\n' + rows.map(r => JSON.stringify(r)).join(',\n') + '\n]}\n';
+}
+
+/**
+ * The point showing at time `t` (ms) from month index rows: the newest row
+ * built at or before it, or null. Rows are oldest first.
+ */
+export function rowAt(rows, t) {
+  let hit = null;
+  for (const row of rows) if (Date.parse(row[0]) <= t) hit = row;
+  return hit;
 }
