@@ -27,7 +27,11 @@ export async function recordLive({dir, read, summary = null, output = null, log 
 
   const line = result.recorded
     ? `Recorded ${result.buildAt} (${result.sha256.slice(0, 16)}): ${result.newElements} new elements, ` +
-      `${result.written} bytes written; reading this point takes ${result.readFiles} files, ${result.readBytes} bytes.`
+      `${result.written} bytes written; reading this point takes ${result.readFiles} files, ${result.readBytes} bytes` +
+      Object.entries(result.tabs)
+        .map(([tab, t]) => `; the ${tab} tab alone ${t.files} entry files, ${t.bytes} bytes`)
+        .join('') +
+      (result.rebasedGroups.length ? `. New base files: ${result.rebasedGroups.join(', ')}.` : '.')
     : result.older
       ? `Not recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}) is older than the newest point. Nothing written.`
       : `Already recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}). Nothing written.`;
