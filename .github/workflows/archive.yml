@@ -43,8 +43,9 @@ jobs:
       - name: Test the archive code
         run: node --test tests/archive-*.test.mjs
       # Only the files the recorder reads: the day indexes, the newest point,
-      # the full point it may be based on, and the entry files it lists.
-      # Everything else stays on the server.
+      # the full point it may be based on, the entry files it lists, and the
+      # month indexes it may add a row to (the newest point's month and the
+      # current one, not every month). Everything else stays on the server.
       - name: Check out the archive branch
         run: |
           set -e
@@ -65,6 +66,7 @@ jobs:
               git sparse-checkout add $paths
             done
             test -z "$(node "$GITHUB_WORKSPACE/archive/needed.mjs" .)"
+            git sparse-checkout add $(node "$GITHUB_WORKSPACE/archive/needed.mjs" --months .)
           else
             echo "No archive branch yet; this run starts it."
             git init -q -b archive "$dir"
@@ -77,8 +79,9 @@ jobs:
         env:
           SHA256: ${{ steps.record.outputs.sha256 }}
         run: node archive/rebuild.mjs --dir "$RUNNER_TEMP/archive" --sha256 "$SHA256" --check
-      # Points and entry files are written once. Only latest.json and the day
-      # indexes may change; every other path in the commit must be new.
+      # Points and entry files are written once. Only latest.json, the day
+      # indexes and the month indexes may change; every other path in the
+      # commit must be new. The indexes may only gain rows (append-check.mjs).
       - name: Stage, and stop unless every other change is a new file
         if: steps.record.outputs.recorded == 'true'
         run: |
@@ -88,13 +91,14 @@ jobs:
           git diff --cached --name-status
           bad=$(git diff --cached --name-status --no-renames | awk '
             $1 == "A" { next }
-            $1 == "M" && ($2 == "v1/latest.json" || $2 ~ /^v1\/index\//) { next }
+            $1 == "M" && ($2 == "v1/latest.json" || $2 ~ /^v1\/index\/[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9]\.json$/ || $2 ~ /^v1\/months\/[0-9][0-9][0-9][0-9]\/[0-9][0-9]\.json$/) { next }
             { print }')
           if [ -n "$bad" ]; then
             echo "::error::The archive may only gain files; these changes are refused:"
             echo "$bad"
             exit 1
           fi
+          node "$GITHUB_WORKSPACE/archive/append-check.mjs" .
       - name: Commit and push (append only)
         if: steps.record.outputs.recorded == 'true'
         env:

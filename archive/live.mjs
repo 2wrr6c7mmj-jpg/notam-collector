@@ -31,7 +31,12 @@ export async function recordLive({dir, read, summary = null, output = null, log 
       Object.entries(result.tabs)
         .map(([tab, t]) => `; the ${tab} tab alone ${t.files} entry files, ${t.bytes} bytes`)
         .join('') +
-      (result.rebasedGroups.length ? `. New base files: ${result.rebasedGroups.join(', ')}.` : '.')
+      (result.rebasedGroups.length ? `. New base files: ${result.rebasedGroups.join(', ')}.` : '.') +
+      (result.site
+        ? ` Kept from the manifest: ${Object.keys(result.site).join(', ')}.`
+        : result.siteDiffers.length
+          ? ` Not kept from the manifest (differs: ${result.siteDiffers.join(', ')}).`
+          : ' The manifest has no values to keep beside the snapshot.')
     : result.older
       ? `Not recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}) is older than the newest point. Nothing written.`
       : `Already recorded: ${result.buildAt} (${result.sha256.slice(0, 16)}). Nothing written.`;
