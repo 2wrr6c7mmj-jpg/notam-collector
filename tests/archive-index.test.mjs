@@ -10,6 +10,9 @@ import {execFileSync} from 'node:child_process';
 import {
   ROOT,
   SITE_LEGACY,
+  builtSections,
+  checkSite,
+  siteOf,
   latest,
   legacySites,
   loadEntryFile,
@@ -56,6 +59,7 @@ test('a point keeps the values the manifest published when the snapshot and the 
         decodedSha256,
         decodedByteLength,
       })),
+      sectionsFrom: 'manifest',
     });
     assert.deepEqual(result.siteDiffers, []);
     // A reader of one tab loads only some entry files; the tab it builds is
@@ -100,14 +104,59 @@ test('a value that differs from the snapshot keeps no site, and the record goes 
     assert.equal(result.siteDiffers.length, 1);
     assert.equal(readPoint(dir, result.point).site, undefined);
   });
-  // An older manifest without sections: the counts are kept alone.
+});
+
+test('a manifest without sections: the point keeps the sections of its snapshot, marked as such', () => {
+  // An older build, or one where the site could not make the sections. A
+  // reader must still have something to check the tab against, and the
+  // point cannot be written again later.
   const dir = tmp();
-  const snap = w.step(T0 + 9 * H2);
+  const w = world(28);
+  const snap = withContract(w.snapshot(T0));
+  const full = published(snap);
   const result = record(dir, {...snap, manifest: published(snap, {sections: false})});
-  assert.deepEqual(Object.keys(readPoint(dir, result.point).site), ['counts']);
-  // A manifest with none of these values: no site.
-  const bare = w.step(T0 + 10 * H2);
-  assert.equal(readPoint(dir, record(dir, bare).point).site, undefined);
+  const site = readPoint(dir, result.point).site;
+  assert.deepEqual(Object.keys(site), ['counts', 'maritimeContract', 'sections', 'sectionsFrom']);
+  assert.equal(site.sectionsFrom, 'snapshot');
+  assert.deepEqual(
+    site.sections.map(s => [s.name, s.keys, s.decodedSha256, s.decodedByteLength]),
+    full.sections.parts.map(s => [s.name, s.keys, s.decodedSha256, s.decodedByteLength]),
+  );
+  // A manifest with none of these values: the sections alone.
+  const bare = w.step(T0 + H2);
+  const alone = readPoint(dir, record(dir, bare).point).site;
+  assert.deepEqual(Object.keys(alone), ['sections', 'sectionsFrom']);
+  assert.equal(alone.sections[0].decodedSha256, sha256(sectionOf(bare.bytes, 'aviation')));
+  // Such points are not written again into site-legacy.json.
+  assert.deepEqual(legacySites(dir), []);
+});
+
+test('checkSite keeps no sections the archive does not build the same', () => {
+  const w = world(29);
+  const snap = withContract(w.snapshot(T0));
+  const facts = siteOf(snap.bytes.toString('utf8'));
+  const off = facts.sections.map((s, i) => (i ? s : {...s, decodedSha256: '0'.repeat(64)}));
+  for (const manifest of [published(snap), published(snap, {sections: false})]) {
+    assert.ok(checkSite(manifest, facts, facts.sections).site.sections);
+    const {site, differs} = checkSite(manifest, facts, off);
+    assert.equal(site, null);
+    assert.deepEqual(differs, ['sections built from the archive']);
+  }
+  // Published sections are not kept unchecked.
+  assert.deepEqual(checkSite(published(snap), facts, null), {site: null, differs: ['sections built from the archive']});
+  assert.equal(checkSite(published(snap, {sections: false}), facts, null).site.sections, undefined);
+});
+
+test('a snapshot whose values cannot be computed is still recorded, without site', () => {
+  const dir = tmp();
+  const bytes = Buffer.from('{"schemaVersion":1,"buildAt":"2026-12-01T21:16:00.000Z","aviation":');
+  const hash = sha256(bytes);
+  const manifest = {sha256: hash, buildAt: '2026-12-01T21:16:00.000Z', file: `snapshot-${hash.slice(0, 16)}.json`};
+  const result = record(dir, {manifest: {...manifest, counts: {aviation: 0, maritime: 0}}, bytes});
+  assert.equal(result.recorded, true);
+  assert.equal(result.site, null);
+  assert.match(result.siteDiffers[0], /^not computed: /);
+  assert.equal(readPoint(dir, result.point).site, undefined);
 });
 
 test('the month indexes list every point once, in order, across a month and a sparse checkout', () => {
@@ -192,8 +241,15 @@ test('site-legacy.json: written once, for the points without site, and old reade
   for (let i = 0; i < 6; i++) {
     const snap = withContract(i ? w.step(T0 + i * H2) : w.snapshot(T0));
     snaps.push(snap);
-    // The first four as recorded before points kept site; the rest with it.
-    record(dir, i < 4 ? snap : {...snap, manifest: published(snap)}, {maxFiles: 4, maxChain: 3});
+    // The first four as recorded before points kept site (their point files
+    // as the earlier code wrote them); the rest with it.
+    const result = record(dir, i < 4 ? snap : {...snap, manifest: published(snap)}, {maxFiles: 4, maxChain: 3});
+    if (i < 4) {
+      const file = path.join(dir, ROOT, result.point);
+      const {site, ...point} = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(site.sectionsFrom, 'snapshot');
+      fs.writeFileSync(file, JSON.stringify(point) + '\n');
+    }
   }
   const one = published(snaps[2]);
   const rows = legacySites(dir, new Map([[one.sha256, one]]));
@@ -203,6 +259,7 @@ test('site-legacy.json: written once, for the points without site, and old reade
   );
   for (const [i, row] of rows.entries()) {
     const m = published(snaps[i]);
+    assert.equal(row.site.sectionsFrom, row.from);
     assert.deepEqual(row.site.counts, m.counts);
     assert.deepEqual(row.site.maritimeContract, {schemaVersion: 1, profile: 'regional-31'});
     assert.deepEqual(
@@ -214,6 +271,10 @@ test('site-legacy.json: written once, for the points without site, and old reade
   const wrong = published(snaps[1]);
   wrong.sections.parts[0].decodedSha256 = '0'.repeat(64);
   assert.throws(() => legacySites(dir, new Map([[wrong.sha256, wrong]])), /published manifest differs/);
+  // Tabs built from the archive that differ from the snapshot stop it.
+  const askew = (point, files, keyframe) =>
+    builtSections(point, files, keyframe).map(s => ({...s, decodedByteLength: s.decodedByteLength + 1}));
+  assert.throws(() => legacySites(dir, new Map(), () => {}, {build: askew}), /differ from the snapshot/);
 
   const text = writeLegacy(dir, rows);
   assert.equal(text.split('\n').length, rows.length + 3);

@@ -33,7 +33,11 @@ export async function recordLive({dir, read, summary = null, output = null, log 
         .join('') +
       (result.rebasedGroups.length ? `. New base files: ${result.rebasedGroups.join(', ')}.` : '.') +
       (result.site
-        ? ` Kept from the manifest: ${Object.keys(result.site).join(', ')}.`
+        ? ` Kept beside the snapshot: ${Object.keys(result.site)
+            .filter(key => key !== 'sectionsFrom')
+            .join(', ')}` +
+          (result.site.sectionsFrom ? ` (sections from the ${result.site.sectionsFrom})` : '') +
+          '.'
         : result.siteDiffers.length
           ? ` Not kept from the manifest (differs: ${result.siteDiffers.join(', ')}).`
           : ' The manifest has no values to keep beside the snapshot.')

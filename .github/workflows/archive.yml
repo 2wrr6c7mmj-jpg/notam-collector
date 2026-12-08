@@ -66,7 +66,10 @@ jobs:
               git sparse-checkout add $paths
             done
             test -z "$(node "$GITHUB_WORKSPACE/archive/needed.mjs" .)"
-            git sparse-checkout add $(node "$GITHUB_WORKSPACE/archive/needed.mjs" --months .)
+            # A failure here stops the job (set -e), not an empty add.
+            months=$(node "$GITHUB_WORKSPACE/archive/needed.mjs" --months .)
+            test -n "$months"
+            git sparse-checkout add $months
           else
             echo "No archive branch yet; this run starts it."
             git init -q -b archive "$dir"

@@ -102,21 +102,22 @@ NOTAM Watch が公開したスナップショットを、公開のたびに `arc
 
 過去の時点を画面に出すときの読み方（画面の側はこれから）：
 
-1. `v1/latest.json` の `firstBuildAt` と `buildAt` で記録のある範囲を知り、選んだ日時の月の一覧（無ければ前の月）から、その日時以前で最も新しい行を選ぶ（`rowAt`）。時点のファイルは行から決まる（`pointPathOf`：`points/YYYY/MM/DD/HHMMSSZ-<sha16>.json`）。
+1. `v1/latest.json` の `firstBuildAt` と `buildAt` で記録のある範囲を知る。選んだ日時が `firstBuildAt` より前なら、記録は無い。選んだ日時の月の一覧から、その日時以前で最も新しい行を選ぶ（`rowAt`）。月の一覧が無いか、`rowAt` が null（その月の最初の時点より前）なら、前の月の一覧の最後の行を選び、行が見つかるまで `firstBuildAt` の月まで遡る。時点のファイルは行から決まる（`pointPathOf`：`points/YYYY/MM/DD/HHMMSSZ-<sha16>.json`）。
 2. 時点のファイルと、開くタブの行を持つ要素ファイルだけを読み、タブ1つ分の JSON を組み立てる（`archive/format.mjs` の `assembleSection`）。サイトがタブごとに配っているもの（スナップショットから、もう一方のタブの最上位の要素を除いたもの）とバイト単位で同じになる。
-3. その SHA-256 と長さを、時点の `site.sections`（無ければ `v1/site-legacy.json` の同じ `sha256` の行）の `decodedSha256`・`decodedByteLength` と突き合わせる。
+3. その SHA-256 と長さを、時点の `site.sections`（無ければ `v1/site-legacy.json` の同じ `sha256` の行の `site.sections`）の `decodedSha256`・`decodedByteLength` と突き合わせる。どちらにも無い時点（公開された値が記録の側の値と食い違った時点）は、確かめられないので出さない。
 
-時点の `site` は、公開中の manifest に出ている値のうち、記録の側でスナップショットから計算した値と、記録のファイルから組み立てたタブの値の両方が一致したものだけを持ちます：`counts`（航空・海の件数）、`maritimeContract`（海の取得元の組）、`sections`（タブごとの `name`・`keys`・`decodedSha256`・`decodedByteLength`。gzip のファイルの値は持たない）。どれか1つでも食い違えば `site` は書かず、記録の報告に食い違った値を出します（記録そのものは続けます）。
+時点の `site` は、公開中の manifest に出ている値のうち、記録の側でスナップショットから計算した値と、記録のファイルから組み立てたタブの値の両方が一致したものだけを持ちます：`counts`（航空・海の件数）、`maritimeContract`（海の取得元の組）、`sections`（タブごとの `name`・`keys`・`decodedSha256`・`decodedByteLength`。gzip のファイルの値は持たない）。`sectionsFrom` は `sections` の出どころで、manifest に出ていて一致したものが `"manifest"`。manifest に `sections` が無いとき（タブごとの配信の前の公開や、サイトがタブを作れなかった公開）は、スナップショットからサイトと同じ規則で計算し、記録のファイルから組み立てたタブと一致した値を `"snapshot"` として持ちます（時点は後から書き換えられないので、読む側が突き合わせる値をここで必ず持たせる）。manifest の値がどれか1つでも食い違うか、計算が例外で止まれば `site` は書かず、記録の報告に出します（記録そのものは続けます）。
 
 ```json
 "site": {"counts": {"aviation": 3358, "maritime": 7011},
   "maritimeContract": {"schemaVersion": 1, "profile": "regional-31"},
   "sections": [
     {"name": "aviation", "keys": ["aviation"], "decodedSha256": "0bf80b7d…", "decodedByteLength": 7074267},
-    {"name": "maritime", "keys": ["maritime", "msil"], "decodedSha256": "e9a498ac…", "decodedByteLength": 37179690}]}
+    {"name": "maritime", "keys": ["maritime", "msil"], "decodedSha256": "e9a498ac…", "decodedByteLength": 37179690}],
+  "sectionsFrom": "manifest"}
 ```
 
-`v1/site-legacy.json` は `archive/site-legacy.mjs` で一度だけ書きます（記録の枝を全部取り出して手元で動かす）。1行が `{"buildAt", "sha256", "from", "site"}` で、`site` の形は時点のものと同じ。`from` は、公開された manifest と突き合わせられたものが `"manifest"`、そうでないもの（manifest がもう読めない時点）が `"snapshot"`（記録した、公開時と同じ SHA-256 のスナップショットから、サイトと同じ規則で計算した値）。どちらも、記録のファイルから組み立てたタブの値と一致したものだけを書きます。
+`v1/site-legacy.json` は `archive/site-legacy.mjs` で一度だけ書きます（記録の枝を全部取り出して手元で動かす）。1行が `{"buildAt", "sha256", "from", "site"}` で、`site` の形は時点のものと同じ（`site.sectionsFrom` は `from` と同じ）。対象は `site.sections` を持たない時点。`from` は、公開された manifest と突き合わせられたものが `"manifest"`、そうでないもの（manifest がもう読めない時点）が `"snapshot"`（記録した、公開時と同じ SHA-256 のスナップショットから、サイトと同じ規則で計算した値）。どちらも、記録のファイルから組み立てたタブの値と一致したものだけを書きます。
 
 記録のジョブが取り出すのは、日の索引・最新の時点とその要素ファイルに加えて、最新の時点の月と今の月の一覧だけです（月の一覧を全部は取り出さない）。今の `rebuild.mjs` と `pointBySha` は `v1/index/` だけを読むので、月の一覧と `site-legacy.json` はその外に置いています。
 

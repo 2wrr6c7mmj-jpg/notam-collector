@@ -353,8 +353,15 @@ const publishedSections = manifest =>
  * Compare the values the manifest published with the computed ones.
  * Returns {site, differs}: site holds every value the manifest has, and only
  * when each one equals the computed value (else null); differs names the
- * values that do not. `built` (optional): the sections as a reader builds
- * them from the archive, which must agree too.
+ * values that do not. `built`: the sections as a reader builds them from the
+ * archive, which must agree too.
+ *
+ * Every point a reader may open needs sections to check its tab against.
+ * When the manifest has none (an older build, or the site could not make
+ * them), the sections computed from the snapshot are kept, provided the
+ * archive builds the same; `sectionsFrom` says where they come from:
+ * "manifest" (published, and equal) or "snapshot" (computed from the
+ * snapshot whose SHA-256 the manifest published, by the site's rule).
  */
 export function checkSite(manifest, facts, built = null) {
   const site = {},
@@ -366,9 +373,17 @@ export function checkSite(manifest, facts, built = null) {
   };
   take('counts', manifest.counts, facts.counts);
   take('maritimeContract', manifest.maritimeContract, facts.maritimeContract);
-  take('sections', publishedSections(manifest), facts.sections);
-  if (site.sections && built && !sameJson(built, site.sections)) {
+  const published = publishedSections(manifest);
+  if (published !== undefined) {
+    take('sections', published, facts.sections);
+    if (site.sections) site.sectionsFrom = 'manifest';
+  } else if (facts.sections && built) {
+    site.sections = facts.sections;
+    site.sectionsFrom = 'snapshot';
+  }
+  if (site.sections && !(built && sameJson(built, site.sections))) {
     delete site.sections;
+    delete site.sectionsFrom;
     differs.push('sections built from the archive');
   }
   return {site: differs.length || !Object.keys(site).length ? null : site, differs};
@@ -429,35 +444,37 @@ function firstBuildAt(dir, top, fallback) {
 export const SITE_LEGACY = 'site-legacy.json';
 
 /**
- * `site` of every point (from the day indexes) whose point file has none:
+ * `site` of every point (from the day indexes) whose point file has no sections:
  * computed from the rebuilt snapshot, and the tabs also built from the
  * archive as a reader does; both must agree. `manifests` (by sha256): the
  * manifests published for some of them; their values must agree too, and
- * those points are marked "from": "manifest" (else "snapshot").
+ * those points are marked "from": "manifest" (else "snapshot"). `build`
+ * stands in for builtSections (tests).
  */
-export function legacySites(dir, manifests = new Map(), log = () => {}) {
+export function legacySites(dir, manifests = new Map(), log = () => {}, {build = builtSections} = {}) {
   const out = [];
   for (const day of dayFiles(dir))
     for (const p of readJson(path.join(dir, ROOT, 'index', day)).points) {
       const {point, bytes} = rebuild(dir, p.point);
-      if (point.site) continue;
+      if (point.site?.sections) continue;
       const facts = siteOf(bytes.toString('utf8'));
       const files = point.files.map(f => loadEntryFile(dir, f));
       const keyframe = point.delta ? readPoint(dir, point.delta.from) : null;
-      const built = builtSections(point, files, keyframe);
+      const built = build(point, files, keyframe);
       if (!facts.sections || !sameJson(built, facts.sections))
         throw new Error(`${p.point}: the tabs built from the archive differ from the snapshot`);
       const manifest = manifests.get(point.sha256);
       let from = 'snapshot';
       if (manifest) {
         const {site, differs} = checkSite(manifest, facts, built);
-        if (!site) throw new Error(`${p.point}: the published manifest differs (${differs.join(', ')})`);
-        from = 'manifest';
+        if (!site?.sections) throw new Error(`${p.point}: the published manifest differs (${differs.join(', ')})`);
+        from = site.sectionsFrom;
       }
       const site = {
         ...(facts.counts ? {counts: facts.counts} : {}),
         ...(Object.hasOwn(facts, 'maritimeContract') ? {maritimeContract: facts.maritimeContract} : {}),
         sections: facts.sections,
+        sectionsFrom: from,
       };
       out.push({buildAt: point.buildAt, sha256: point.sha256, from, site});
       log(`${point.buildAt} ${point.sha256.slice(0, 16)}: ${from}`);
