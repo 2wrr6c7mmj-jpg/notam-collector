@@ -9,6 +9,8 @@ import {lastPublication, archiveStep, runClock, github, clockCommand, ARCHIVE_AF
 const Z = s => Date.parse(s);
 const MIN = 60000, HOUR = 60 * MIN;
 const hhmm = t => new Date(t).toISOString().slice(11, 16);
+/** An answer of GitHub as github() throws it. */
+const http = status => Object.assign(new Error(`GitHub HTTP ${status}`), {status});
 
 test('publications are UTC odd hours :13; the recorder is due 12 minutes later', () => {
   assert.equal(lastPublication(Z('2026-12-02T09:13:00Z')), Z('2026-12-02T09:13:00Z'));
@@ -48,13 +50,13 @@ test('the recorder is started when the newest point is older than the publicatio
  */
 function world(start, {liveAfter = () => 3 * MIN, collectionMinutes = 8} = {}) {
   let now = start, lastCollectionAt = start - 3 * HOUR, recorded = null;
-  const calls = [], runs = [], asked = [];
+  const calls = [], runs = [], asked = [], points = new Set();
   const builtAt = p => p + liveAfter(p) - 90000;
   const live = t => {
     for (let p = lastPublication(t); p > t - 12 * HOUR; p -= 2 * HOUR) if (liveAfter(p) !== null && p + liveAfter(p) <= t) return p;
     return null;
   };
-  const record = t => { const p = live(t); if (p !== null) recorded = Math.max(recorded ?? 0, builtAt(p)); };
+  const record = t => { const p = live(t); if (p !== null) { points.add(builtAt(p)); recorded = Math.max(recorded ?? 0, builtAt(p)); } };
   record(start);
   const settle = () => {
     for (const r of runs) if (r.workflow === 'archive.yml' && !r.done && now >= r.at + MIN) { r.done = true; record(r.at + MIN); }
@@ -66,7 +68,12 @@ function world(start, {liveAfter = () => 3 * MIN, collectionMinutes = 8} = {}) {
     lastRecordedAt: async () => { settle(); asked.push(now); return recorded; },
   };
   const run = options => runClock({gh, clock: () => now, sleep: async ms => { now += ms; }, archive: true, log: () => {}, ...options});
-  return {gh, calls, runs, asked, run, now: () => now, recorded: () => recorded, forget: () => { recorded = null; }, started: () => calls.filter(c => c.workflow === 'archive.yml').map(c => hhmm(c.at))};
+  return {
+    gh, calls, runs, asked, run, now: () => now, recorded: () => recorded, forget: () => { recorded = null; },
+    started: () => calls.filter(c => c.workflow === 'archive.yml').map(c => hhmm(c.at)),
+    /** Build times of all recorded points. */
+    points: () => { settle(); return [...points].sort().map(hhmm); },
+  };
 }
 
 test('one run of the clock starts the recorder once for every publication', async () => {
@@ -154,39 +161,82 @@ test('a failed start is tried again on the next round; a rate limit is waited ou
   assert.deepEqual(g.started(), ['09:40']);
 });
 
-test('recorder calls that fail every time are made on three rounds, then once every 45 minutes; they are counted apart and do not fail the run', async () => {
+test('a start answered with 422 every time is tried on three rounds, then once every 45 minutes; counted apart, it does not fail the run', async () => {
   assert.equal(ARCHIVE_FAILURES, 3);
-  // The start answered with 422 every time: an archive.yml without the input `clock`.
+  // An archive.yml without the input `clock` answers the start with 422.
   const f = world(Z('2026-12-02T09:00:00Z'));
   const dispatch = f.gh.dispatch, tried = [];
-  f.gh.dispatch = async (workflow, inputs) => { if (workflow === 'archive.yml') { tried.push(hhmm(f.now())); throw new Error('GitHub HTTP 422'); } return dispatch(workflow, inputs); };
+  f.gh.dispatch = async (workflow, inputs) => { if (workflow === 'archive.yml') { tried.push(hhmm(f.now())); throw http(422); } return dispatch(workflow, inputs); };
   const lines = [];
   assert.equal(await clockCommand({gh: f.gh, env: {}, log: l => lines.push(l), run: f.run}), 0, 'the run is not failed');
   assert.deepEqual(tried, ['09:25', '09:30', '09:35', '10:20', '11:05', '11:50', '12:35', '13:20', '14:05']);
   assert.deepEqual(f.asked.map(hhmm), ['09:00', ...tried], 'one read before each try');
   assert.match(lines.at(-1), /collection started 3 times, copy job 17 times, recorder 0 times, failures 0, recorder failures 9$/);
   assert.equal(lines.filter(l => l.startsWith('::warning title=collection clock::archive: GitHub HTTP 422')).length, 9);
-  // The read answered with 502 every time.
-  const g = world(Z('2026-12-02T09:00:00Z')), read = [];
-  g.gh.lastRecordedAt = async () => { read.push(hhmm(g.now())); throw new Error('GitHub HTTP 502'); };
-  const down = await g.run();
-  assert.deepEqual(read, ['09:00', '09:05', '09:10', '09:55', '10:40', '11:25', '12:10', '12:55', '13:40', '14:25']);
-  assert.deepEqual([down.archiveFailures, down.failures, down.collections, down.mirrors], [10, 0, 3, 17]);
 });
 
-test('a round that succeeds ends the wait: a later failure is again tried on the next round', async () => {
+test('a round that succeeds ends the wait; a 502 between two 422s does not', async () => {
   const f = world(Z('2026-12-02T09:00:00Z'));
   const dispatch = f.gh.dispatch, failedAt = [];
-  // The first four starts fail, and the one at 13:25.
+  // The first four starts are answered with 422, and the one at 13:25.
   f.gh.dispatch = async (workflow, inputs) => {
-    if (workflow === 'archive.yml' && (failedAt.length < 4 || hhmm(f.now()) === '13:25')) { failedAt.push(hhmm(f.now())); throw new Error('GitHub HTTP 502'); }
+    if (workflow === 'archive.yml' && (failedAt.length < 4 || hhmm(f.now()) === '13:25')) { failedAt.push(hhmm(f.now())); throw http(422); }
     return dispatch(workflow, inputs);
   };
   const counts = await f.run();
   assert.deepEqual(failedAt, ['09:25', '09:30', '09:35', '10:20', '13:25']);
   assert.deepEqual(f.started(), ['11:05', '11:25', '13:30']);
   assert.deepEqual([counts.archives, counts.archiveFailures, counts.failures], [3, 5, 0]);
-  assert.equal(f.recorded(), Z('2026-12-02T13:14:30Z'));
+  assert.deepEqual(f.points(), ['07:14', '09:14', '11:14', '13:14']);
+  // 422, 502, 422, 422: the wait begins after the third 422.
+  const g = world(Z('2026-12-02T09:00:00Z'));
+  const start = g.gh.dispatch, answers = [422, 502, 422, 422], tried = [];
+  g.gh.dispatch = async (workflow, inputs) => { if (workflow === 'archive.yml' && answers.length) { tried.push(hhmm(g.now())); throw http(answers.shift()); } return start(workflow, inputs); };
+  await g.run({runMs: 2 * HOUR});
+  assert.deepEqual(tried, ['09:25', '09:30', '09:35', '09:40']);
+  assert.deepEqual(g.started(), ['10:25']);
+});
+
+test('a read answered with 502 or timing out is tried again on every round, and is counted apart', async () => {
+  const f = world(Z('2026-12-02T09:00:00Z')), read = [];
+  f.gh.lastRecordedAt = async () => { read.push(hhmm(f.now())); throw read.length % 2 ? http(502) : new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
+  const lines = [];
+  assert.equal(await clockCommand({gh: f.gh, env: {}, log: l => lines.push(l), run: f.run}), 0, 'the run is not failed');
+  assert.equal(read.length, 66);
+  assert.deepEqual(read.slice(0, 4), ['09:00', '09:05', '09:10', '09:15']);
+  assert.match(lines.at(-1), /collection started 3 times, copy job 17 times, recorder 0 times, failures 0, recorder failures 66$/);
+});
+
+test('when an outage ends, the next round records the publication still showing', async () => {
+  // The recorder's read fails from 09:20 to 11:07 (502, timeouts). The 09:13
+  // publication shows until 11:16. With a wait of 45 minutes after three
+  // failures the tries were 09:25, 09:30, 09:35, 10:20, 11:05 and 11:50, and
+  // the 09:13 publication was not recorded.
+  const f = world(Z('2026-12-02T09:00:00Z'));
+  const last = f.gh.lastRecordedAt;
+  let n = 0;
+  f.gh.lastRecordedAt = async () => {
+    if (f.now() >= Z('2026-12-02T09:20:00Z') && f.now() < Z('2026-12-02T11:07:00Z')) throw n++ % 2 ? http(502) : new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    return last();
+  };
+  const counts = await f.run();
+  assert.deepEqual(f.started(), ['11:10', '11:25', '13:25']);
+  assert.deepEqual(f.points(), ['07:14', '09:14', '11:14', '13:14'], 'every publication');
+  assert.deepEqual([counts.archiveFailures, counts.failures], [21, 0]);
+});
+
+test('rate limits are not counted towards the wait: after each, the next try is when the limit ends', async () => {
+  const f = world(Z('2026-12-02T09:00:00Z'));
+  const last = f.gh.lastRecordedAt, limited = [];
+  // From 09:25 the read is told four times to come back in a minute.
+  f.gh.lastRecordedAt = async () => {
+    if (f.now() >= Z('2026-12-02T09:25:00Z') && limited.length < 4) { limited.push(hhmm(f.now())); throw Object.assign(new Error('GitHub rate limit (HTTP 403)'), {status: 403, retryAfterMs: MIN}); }
+    return last();
+  };
+  const counts = await f.run({runMs: 2 * HOUR});
+  assert.deepEqual(limited, ['09:25', '09:30', '09:35', '09:40']);
+  assert.deepEqual(f.started(), ['09:45']);
+  assert.deepEqual([counts.archiveFailures, counts.failures], [4, 0]);
 });
 
 test('the collection\'s and the copy job\'s failures still fail the run; the recorder\'s do not', async () => {
@@ -252,6 +302,14 @@ test('the GitHub call: the newest point of the archive branch, nothing from the 
   assert.equal(await none.lastRecordedAt(), null, 'no archive branch yet');
   const down = github({token: 't', repo: 'o/r', fetcher: async () => new Response('', {status: 502})});
   await assert.rejects(down.lastRecordedAt(), /HTTP 502/);
+  // The errors carry the status: the clock tells a 4xx that waiting does not change from the rest by it.
+  const answer = (status, headers = {}) => github({token: 't', repo: 'o/r', fetcher: async () => new Response('', {status, headers})}).dispatch('archive.yml', {clock: 'true'}).catch(e => [e.status, Boolean(e.refused), Boolean(e.retryAfterMs)]);
+  assert.deepEqual(await answer(422), [422, false, false]);
+  assert.deepEqual(await answer(404), [404, false, false]);
+  assert.deepEqual(await answer(502), [502, false, false]);
+  assert.deepEqual(await answer(403), [403, true, false]);
+  assert.deepEqual(await answer(403, {'retry-after': '60'}), [403, false, true]);
+  assert.deepEqual(await answer(429), [429, false, true]);
 });
 
 test('the clock starts the recorder unless ARCHIVE_CLOCK is off', async () => {

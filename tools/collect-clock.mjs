@@ -19,9 +19,12 @@
 // the site: it starts the recorder when that point is older than the latest
 // publication, and again every 45 minutes until it is not. A clock run does
 // not know what the run before it started, so a handover while a publication
-// is not recorded adds one start. After three failed rounds in a row, the
-// recorder's calls are tried once every 45 minutes until a round succeeds;
-// these failures are counted apart and do not fail the clock's run.
+// is not recorded adds one start. A failure that passes (a 5xx, a timeout, a
+// rate limit) is tried again on the next round or when the limit ends, so
+// recording goes on as soon as GitHub does. An answer that waiting does not
+// change (a 4xx such as 422 or 404) is tried on three rounds, then once every
+// 45 minutes until a round succeeds. The recorder's failures are counted
+// apart and do not fail the clock's run.
 //
 // This file imports nothing from the repository: collect.yml checks out this
 // one file for `kick`.
@@ -40,7 +43,7 @@ export const MIRROR_EVERY = 20 * MINUTE;    // the copy job limits its own reque
 export const PUBLISH_EVERY = 2 * HOUR, PUBLISH_OFFSET = 73 * MINUTE;   // NOTAM Watch publishes at UTC odd hours :13
 export const ARCHIVE_AFTER = 12 * MINUTE;   // a publication is live about 3 minutes after it starts
 export const ARCHIVE_RETRY = 45 * MINUTE;   // the recorder is started again after this while the publication is not recorded
-export const ARCHIVE_FAILURES = 3;          // from this many failed rounds in a row for the recorder, the next try waits ARCHIVE_RETRY
+export const ARCHIVE_FAILURES = 3;          // from this many rounds answered with a 4xx that waiting does not change, the next try waits ARCHIVE_RETRY
 export const RUN_MS = 330 * MINUTE;         // 5 h 30 min (the job limit is 6 h)
 export const CHECK_EVERY = 5 * MINUTE;
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
@@ -90,12 +93,12 @@ export function github({token, repo, api = 'https://api.github.com', fetcher = f
       // x-ratelimit-remaining: 0. It passes; only a refusal of the token stops the clock.
       const retryAfter = Number(response.headers.get('retry-after')), reset = Number(response.headers.get('x-ratelimit-reset'));
       const limited = response.status === 429 || response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0';
-      const e = new Error(`GitHub ${limited ? 'rate limit' : 'refused'} (HTTP ${response.status})`);
+      const e = Object.assign(new Error(`GitHub ${limited ? 'rate limit' : 'refused'} (HTTP ${response.status})`), {status: response.status});
       if (limited) e.retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : Number.isFinite(reset) && reset > 0 ? Math.max(0, reset * 1000 - Date.now()) : CHECK_EVERY;
       else e.refused = true;
       throw e;
     }
-    if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`GitHub HTTP ${response.status}`), {status: response.status});
     return response.status === 204 ? null : response.json();
   };
   return {
@@ -128,7 +131,7 @@ export function github({token, repo, api = 'https://api.github.com', fetcher = f
 export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), runMs = RUN_MS, mirror = true, archive = false, log = console.log}) {
   const start = clock();
   let lastStartFor = null, nextCheck = start, nextMirror = start;
-  let lastArchiveFor = null, nextArchive = start, failedInARow = 0;
+  let lastArchiveFor = null, nextArchive = start, settledAnswers = 0;
   const counts = {collections: 0, mirrors: 0, archives: 0, failures: 0, archiveFailures: 0};
   // The recorder's failures are counted apart: `failures` (which fails the run
   // when over 20) stays the collection's and the copy job's.
@@ -178,15 +181,19 @@ export async function runClock({gh, clock = Date.now, sleep = ms => new Promise(
           log(`archive: newest point ${Number.isFinite(lastRecordedAt) ? new Date(lastRecordedAt).toISOString() : 'none'}, publication of ${new Date(step.publication).toISOString().slice(0, 16)}Z, started archive.yml`);
         }
         nextArchive = step.next;
-        failedInARow = 0;
+        settledAnswers = 0;
       } catch (error) {
         failed(error, true);
-        // From the third failed round in a row, the next try waits
-        // ARCHIVE_RETRY: a call that fails every time (a start answered with
-        // 422 by an archive.yml without the input `clock`, a read answered
-        // with 502) is made about 10 times in a run, not on every round.
+        // An answer that waiting does not change (a 4xx that is neither a
+        // refusal nor a rate limit: a start answered with 422 by an
+        // archive.yml without the input `clock`, a 404) is counted, until a
+        // round succeeds: from the third such round, the next try waits
+        // ARCHIVE_RETRY (about 10 tries in a run, not one on every round).
+        // A 5xx, a timeout and a rate limit are not counted: the next try is
+        // the next round, or when the limit ends, so an outage that ends is
+        // not followed by a wait in which a publication could be replaced.
         if (error.refused) nextArchive = Infinity;
-        else if (++failedInARow >= ARCHIVE_FAILURES) nextArchive = Math.max(nextArchive, now + ARCHIVE_RETRY);
+        else if (error.status >= 400 && error.status < 500 && !error.retryAfterMs && ++settledAnswers >= ARCHIVE_FAILURES) nextArchive = Math.max(nextArchive, now + ARCHIVE_RETRY);
       }
     }
     await sleep(Math.max(1000, Math.min(nextCheck, mirror ? nextMirror : nextCheck, start + runMs) - clock()));
