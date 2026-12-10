@@ -1,0 +1,201 @@
+{
+ "at": "2026-12-10T21:33:40.813Z",
+ "tests": [
+  {
+   "label": "baseline RJJJ",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ"
+   },
+   "status": 200,
+   "bytes": 2095391,
+   "topKeys": [
+    "status",
+    "data"
+   ],
+   "dataKeys": [
+    "geojson"
+   ],
+   "totalPages": null,
+   "totalCount": null,
+   "count": 981,
+   "issuedMin": "2026-08-17T01:37:00.000Z",
+   "issuedMax": "2026-12-10T19:31:00.000Z",
+   "endMin": "2026-12-10T22:00:00.000Z",
+   "endMax": "2027-09-30T08:33:00.000Z",
+   "expiredBeforeNow": 0,
+   "locations": [
+    "RJJJ"
+   ],
+   "sample": [
+    {
+     "number": "U3731/26",
+     "series": "U",
+     "issued": "2026-10-13T08:35:00.000Z",
+     "effectiveStart": "2026-10-14T00:00:00.000Z",
+     "effectiveEnd": "2026-12-13T08:15:00.000Z",
+     "text": "BEYOND VISUAL LINE OF SIGHT UNMANNED ACFT:\r\nAREA: BOUNDED BY FLW POINTS\r\n351055N1380723E - 351100N1381135E - 345854N1380636E - 345900N1380111E\r\n- 351055N1380723E \r\n(HAMAMATSU-SHI, SHIMADA-SHI, HAIBARA"
+    },
+    {
+     "number": "U3732/26",
+     "series": "U",
+     "issued": "2026-10-13T08:48:00.000Z",
+     "effectiveStart": "2026-10-14T00:00:00.000Z",
+     "effectiveEnd": "2026-12-13T08:08:00.000Z",
+     "text": "BEYOND VISUAL LINE OF SIGHT UNMANNED ACFT:\r\nAREA: BOUNDED BY FLW POINTS\r\n354549N1385538E - 354251N1385934E - 354548N1385917E - 354549N1385538E\r\n(KITATSURU-GUN IN YAMANASHI)\r\nWT: 24.9KG\r\nNUMBER: 3\r\nFLT"
+    }
+   ]
+  },
+  {
+   "label": "effective 2026-11-20 day",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ",
+    "effectiveStartDate": "2026-11-20T00:00:00Z",
+    "effectiveEndDate": "2026-11-21T00:00:00Z"
+   },
+   "status": 200,
+   "bytes": 30,
+   "topKeys": [
+    "status",
+    "data"
+   ],
+   "dataKeys": [],
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Success\",\"data\":{}}"
+  },
+  {
+   "label": "effective 2025-06-01 day",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ",
+    "effectiveStartDate": "2025-06-01T00:00:00Z",
+    "effectiveEndDate": "2025-06-02T00:00:00Z"
+   },
+   "status": 200,
+   "bytes": 30,
+   "topKeys": [
+    "status",
+    "data"
+   ],
+   "dataKeys": [],
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Success\",\"data\":{}}"
+  },
+  {
+   "label": "effective 2024-12-01 day",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ",
+    "effectiveStartDate": "2024-12-01T00:00:00Z",
+    "effectiveEndDate": "2024-12-02T00:00:00Z"
+   },
+   "status": 200,
+   "bytes": 30,
+   "topKeys": [
+    "status",
+    "data"
+   ],
+   "dataKeys": [],
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Success\",\"data\":{}}"
+  },
+  {
+   "label": "effective date-only 2025-06-01",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ",
+    "effectiveStartDate": "2025-06-01",
+    "effectiveEndDate": "2025-06-02"
+   },
+   "status": 400,
+   "bytes": 139,
+   "topKeys": [
+    "status",
+    "message",
+    "timestamp"
+   ],
+   "dataKeys": null,
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Failure\",\"message\":\"BAD_REQUEST: Unsupported value for effectiveEndDate 2025-06-02\",\"timestamp\":\"2026-12-10T21:33:50.48697337Z\"}"
+  },
+  {
+   "label": "lastUpdated 2026-12-09",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ",
+    "lastUpdatedDate": "2026-12-09T00:00:00Z"
+   },
+   "status": 400,
+   "bytes": 110,
+   "topKeys": [
+    "status",
+    "errors"
+   ],
+   "dataKeys": null,
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Failure\",\"errors\":[{\"code\":\"7.1\",\"message\":\"The last updated date exceeds the 24 hour threshold\"}]}"
+  },
+  {
+   "label": "lastUpdated 2025-06-01",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ",
+    "lastUpdatedDate": "2025-06-01T00:00:00Z"
+   },
+   "status": 400,
+   "bytes": 110,
+   "topKeys": [
+    "status",
+    "errors"
+   ],
+   "dataKeys": null,
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Failure\",\"errors\":[{\"code\":\"7.1\",\"message\":\"The last updated date exceeds the 24 hour threshold\"}]}"
+  },
+  {
+   "label": "notamNumber old",
+   "path": "/v1/notams",
+   "params": {
+    "location": "RJJJ",
+    "notamNumber": "J1000/25"
+   },
+   "status": 200,
+   "bytes": 30,
+   "topKeys": [
+    "status",
+    "data"
+   ],
+   "dataKeys": [],
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Success\",\"data\":{}}"
+  },
+  {
+   "label": "checklist RJJJ",
+   "path": "/v1/notams/checklist",
+   "params": {
+    "location": "RJJJ"
+   },
+   "status": 200,
+   "bytes": 179475,
+   "topKeys": [
+    "status",
+    "data"
+   ],
+   "dataKeys": [
+    "checklist"
+   ],
+   "totalPages": null,
+   "totalCount": null,
+   "body": "{\"status\":\"Success\",\"data\":{\"checklist\":[{\"accountId\":\"RJAAYNYX\",\"classification\":\"INTERNATIONAL\",\"icaoLocation\":\"RJJJ\",\"id\":\"1789533284349000\",\"lastUpdated\":\"2026-09-16T04:34:44.349Z\",\"location\":\"RJJJ\",\"number\":\"U3279/26\"},{\"accountId\":\"RJAAYNYX\",\"classification\":\"INTERNATIONAL\",\"icaoLocation\":\"RJJJ\",\"id\":\"1796707442799000\",\"lastUpdated\":\"2026-12-08T05:24:02.799Z\",\"location\":\"RJJJ\",\"number\":\"U468"
+  }
+ ],
+ "auth": 200
+}
