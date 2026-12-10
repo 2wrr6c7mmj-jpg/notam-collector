@@ -7,13 +7,19 @@ run-name: history-${{ github.event_name }}
 # history branch (append only), and starts the next run while days remain.
 # The schedule restarts the chain when it breaks. After a stop (the source
 # refused or kept failing) runs wait 3 h, doubling to 24 h (24 h after a
-# refusal), and after 8 stops in a row stay stopped (README). Once the end day
+# refusal), and after 8 stops in a row stay stopped (README). A manual run with
+# the input retry reads at once, within that wait. Once the end day
 # is read, runs find nothing to do; the schedule can then be removed.
 # Stop: set the repository variable NOTAM_HISTORY to "off" (README).
 on:
   schedule:
     - cron: '17 1-23/3 * * *'
   workflow_dispatch:
+    inputs:
+      retry:
+        description: 'Read now, even within the wait after a stop or a refusal (by hand, after a fix)'
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: write
@@ -55,7 +61,9 @@ jobs:
           echo "HISTORY_DIR=$dir" >> "$GITHUB_ENV"
       - name: Read past days
         id: read
-        run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+        env:
+          RETRY: ${{ inputs.retry && 'true' || 'false' }}
+        run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --retry "$RETRY" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
       # Day files may only be added; only the state and the README may change.
       - name: Stage, and stop unless every other change is a new day file
         id: stage
@@ -69,7 +77,10 @@ jobs:
           day at the collector's locations, as the Korean AIM NOTAM search
           (aim.koca.go.kr, Ministry of Land, Infrastructure and Transport) returns
           them, one JSON row per NOTAM with the source's own fields. v1/state.json:
-          the days read, their row counts, and where the next run goes on.
+          the days read, their row counts, and where the next run goes on. The
+          source removes days older than about 3 years while they are read: a
+          day marked atFront in v1/state.json may lack rows, and the ranges in
+          skipped were not read.
           EOF
           git add --sparse -A
           git diff --cached --name-status

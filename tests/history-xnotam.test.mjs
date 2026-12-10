@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
   collectorCodes, groupsOf, searchBody, parsePage, row, issueIso, dayRows, dayPath, packDay, unpackDay, nextDay, robotsAllows,
 } from '../history/xnotam.mjs';
-import {client, readGroup, oldestDay, backfill, readState, writeState, waitAfterStop, Refused, Final} from '../history/backfill.mjs';
+import {client, readGroup, oldestDay, backfill, readState, writeState, waitAfterStop, frontDay, Refused, Final} from '../history/backfill.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'hist-'));
 const yymmdd = (day) => day.slice(2, 4) + day.slice(5, 7) + day.slice(8, 10);
@@ -43,7 +43,7 @@ function source({oldest = '2024-06-03', perDay = () => 3, robots = 'User-agent: 
     const prev = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
     const carried = startInclusive ? codes.flatMap((c) => rowsFor(prev, c)).filter((r) => r.ISSUE_TIME === `${yymmdd(day)}0000`) : [];
     const all = [...carried, ...codes.flatMap((c) => rowsFor(day, c))].sort((a, b) => Number(b.SEQ) - Number(a.SEQ));
-    const page = ignorePage ? 1 : Number(p.get('ibsheetPageNo')), size = Number(p.get('ibsheetRowPerPage'));
+    const page = ignorePage ? 1 : Number(p.get('ibpage') || 1), size = 100;
     return new Response(JSON.stringify({Total: all.length, DATA: all.slice((page - 1) * size, page * size)}), {status: 200});
   };
   return {fetcher, get calls() { return calls; }, rowsFor};
@@ -65,7 +65,8 @@ test('the search form: one day from 00:00 to the next 00:00, page and size', () 
   assert.equal(b.get('sch_from_time') + b.get('sch_to_time'), '00000000');
   assert.equal(b.get('sch_airport'), 'RJJJ,RKRR');
   assert.equal(b.get('sch_inorout'), 'I');
-  assert.equal(b.get('ibsheetPageNo'), '3');
+  assert.equal(b.get('ibpage'), '3');
+  assert.equal(b.get('onepagerow'), '100');
   assert.throws(() => searchBody({day: '2024-12-31', codes: Array(21).fill('RJJJ')}));
   assert.throws(() => searchBody({day: '24-12-31', codes: ['RJJJ']}));
 });
@@ -131,7 +132,9 @@ test('a backfill run: oldest first, a file and a state row per day, then done', 
   assert.equal(r.more, false);
   const rows = unpackDay(readFileSync(path.join(dir, dayPath('2026-11-29'))));
   assert.equal(rows.length, 80 * 3, 'the row issued at the next 00:00 is not in this day');
-  assert.deepEqual(r.state.days['2026-11-29'], {rows: 240, totals: [80, 80, 80, 80]});
+  const {at, ...counts} = r.state.days['2026-11-29'];
+  assert.deepEqual(counts, {rows: 240, totals: [80, 80, 80, 80]});
+  assert.ok(Date.parse(at) > 0);
   // The rows issued at 11-30 00:00 are in 11-30's file.
   const next = unpackDay(readFileSync(path.join(dir, dayPath('2026-11-30'))));
   assert.equal(next.filter((x) => x.ISSUE_TIME === '2611300000').length, 80 + 80);
@@ -260,6 +263,57 @@ test('after a stop, runs wait (longer after a refusal) and stop for good after 8
   const stuck = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, end: '2026-12-03'});
   assert.equal(stuck.waiting, true);
   assert.match(stuck.stopped, /after 8 stops in a row/);
+});
+
+test('a run started with retry reads within the wait, but not after 8 stops in a row', async () => {
+  const dir = tmp(), src = source({oldest: '2026-11-25', refuseAfter: 30});
+  let t = Date.parse('2026-12-11T00:00:00Z');
+  const now = () => t;
+  await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, end: '2026-12-03'});
+  const calls = src.calls;
+  t += 3600000;
+  const still = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, retry: true, end: '2026-12-03'});
+  assert.notEqual(still.waiting, true);
+  assert.ok(src.calls > calls, 'it asks the source again');
+  // Once the source answers again, the retried run reads the rest.
+  const fixed = source({oldest: '2026-11-25'});
+  const retried = await backfill({dir, sleep: async () => {}, search: quick(fixed.fetcher), now, retry: true, end: '2026-12-03'});
+  assert.ok(retried.days > 0);
+  assert.equal(retried.state.done, true);
+  assert.equal(retried.state.stopped, null);
+  const s = readState(dir); s.done = false; s.stopped = {...still.state.stopped, count: 8}; writeState(dir, s);
+  const stuck = await backfill({dir, sleep: async () => {}, search: quick(fixed.fetcher), now, retry: true, end: '2026-12-03'});
+  assert.equal(stuck.waiting, true);
+});
+
+test('days near the source\'s 3-year retention are skipped on record, not read in part', async () => {
+  assert.equal(frontDay(Date.parse('2026-12-11T00:00:00Z')), '2023-12-19');
+  const dir = tmp(), src = source({oldest: '2023-12-01'});
+  const now = () => Date.parse('2026-12-11T00:00:00Z');
+  const r = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, end: '2023-12-24'});
+  assert.equal(r.stopped, null);
+  assert.equal(r.state.firstDay, '2023-12-01');
+  assert.equal(r.days, 6);
+  assert.deepEqual(r.state.skipped.map((x) => [x.from, x.to]), [['2023-12-01', '2023-12-18']]);
+  assert.ok(!existsSync(path.join(dir, dayPath('2023-12-18'))));
+  assert.ok(existsSync(path.join(dir, dayPath('2023-12-19'))));
+  assert.equal(r.state.days['2023-12-19'].at, '2026-12-11T00:00:00.000Z');
+  assert.equal(r.state.done, true);
+});
+
+test('a skip after a stop keeps its reason; a day read before the rule is marked; the skip ends at the end day', async () => {
+  // The state as the first live run left it: 2023-12-11 read, stopped on 12-12.
+  const dir = tmp(), src = source({oldest: '2023-12-01'});
+  writeState(dir, {codes: collectorCodes(), firstDay: '2023-12-11', next: '2023-12-12', end: '2023-12-15', edge: [], done: false,
+    days: {'2023-12-11': {rows: 134, totals: [53, 28, 37, 16]}},
+    stopped: {at: '2026-12-10T21:56:07.000Z', reason: 'failed: 2023-12-12 short', refused: false, retryNow: false, count: 2}});
+  const now = () => Date.parse('2026-12-11T00:00:00Z');
+  const r = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, retry: true, end: '2023-12-15'});
+  assert.equal(r.days, 0);
+  assert.equal(r.state.done, true);
+  assert.deepEqual(r.state.skipped, [{from: '2023-12-12', to: '2023-12-15', at: '2026-12-11T00:00:00.000Z', reason: 'within 8 days of the source\'s 3-year retention', after: 'failed: 2023-12-12 short'}]);
+  assert.equal(r.state.days['2023-12-11'].atFront, '2026-12-11T00:00:00.000Z');
+  assert.equal(r.state.stopped, null, 'a skip to the end leaves no stop behind');
 });
 
 test('a 4xx other than a refusal is not retried', async () => {
