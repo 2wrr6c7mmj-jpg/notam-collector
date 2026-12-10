@@ -1,0 +1,107 @@
+name: Read past NOTAMs into the history branch
+run-name: history-${{ github.event_name }}
+# A one-off backfill of the aviation NOTAMs issued before the archive of
+# published snapshots began (2026-12-02), from the Korean AIM NOTAM search
+# (history/xnotam.mjs; README "Past NOTAMs"). Each run reads days oldest first
+# for 40 minutes, one request every 5 seconds, commits the day files to the
+# history branch (append only), and starts the next run while days remain.
+# The schedule restarts the chain when it breaks. After a stop (the source
+# refused or kept failing) runs wait 3 h, doubling to 24 h (24 h after a
+# refusal), and after 8 stops in a row stay stopped (README). Once the end day
+# is read, runs find nothing to do; the schedule can then be removed.
+# Stop: set the repository variable NOTAM_HISTORY to "off" (README).
+on:
+  schedule:
+    - cron: '17 1-23/3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: notam-history
+  cancel-in-progress: false
+jobs:
+  backfill:
+    if: github.ref == 'refs/heads/main' && vars.NOTAM_HISTORY != 'off'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the history code
+        run: node --test tests/history-xnotam.test.mjs
+      # Only the state and the README: day files are written once and never read here.
+      - name: Check out the history branch
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          dir="$RUNNER_TEMP/history"
+          # Exactly refs/heads/history. A listing failure stops the job.
+          found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" history || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
+            git clone -q --depth 1 --filter=blob:none --no-checkout --branch history --single-branch "$url" "$dir"
+            cd "$dir"
+            git sparse-checkout set --no-cone /README.md /v1/state.json
+            git checkout -q history
+          else
+            echo "No history branch yet; this run starts it."
+            git init -q -b history "$dir"
+          fi
+          echo "HISTORY_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Read past days
+        id: read
+        run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+      # Day files may only be added; only the state and the README may change.
+      - name: Stage, and stop unless every other change is a new day file
+        id: stage
+        if: ${{ !cancelled() && steps.read.outcome != 'skipped' }}
+        run: |
+          set -e
+          cd "$HISTORY_DIR"
+          cat > README.md <<'EOF'
+          Written by the history workflow of notam-collector only (history/backfill.mjs).
+          v1/aviation/YYYY/MM/DD.ndjson.gz: the international NOTAMs issued on that UTC
+          day at the collector's locations, as the Korean AIM NOTAM search
+          (aim.koca.go.kr, Ministry of Land, Infrastructure and Transport) returns
+          them, one JSON row per NOTAM with the source's own fields. v1/state.json:
+          the days read, their row counts, and where the next run goes on.
+          EOF
+          git add --sparse -A
+          git diff --cached --name-status
+          bad=$(git diff --cached --name-status --no-renames | awk '
+            $1 == "A" && $2 ~ /^v1\/aviation\/[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9]\.ndjson\.gz$/ { next }
+            ($1 == "A" || $1 == "M") && ($2 == "v1/state.json" || $2 == "README.md") { next }
+            { print }')
+          if [ -n "$bad" ]; then
+            echo "::error::The history branch may only gain day files; these changes are refused:"
+            echo "$bad"
+            exit 1
+          fi
+      # Only after the check above passed: a refused change is staged already.
+      - name: Commit and push (append only)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          cd "$HISTORY_DIR"
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          next=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("v1/state.json","utf8")).next || "")')
+          git commit -q -m "Past NOTAMs up to ${next}"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:history
+          echo "Pushed $(git rev-parse --short HEAD) to history."
+      # Only after a run that read days and left more to read (its time was
+      # spent, or it failed after reading days: then once). A refusal, or a
+      # failure with no day read, waits for the schedule.
+      - name: Start the next run
+        if: ${{ success() && steps.read.outputs.more == 'true' && steps.read.outputs.days != '0' && vars.NOTAM_HISTORY != 'off' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history.yml/dispatches" -f ref=main

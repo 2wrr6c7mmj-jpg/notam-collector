@@ -163,3 +163,63 @@ test('the Russian AIP job: a failed read fails its step despite the tee, and the
   const yml = readFileSync(path.join(ROOT, '.github/workflows/aip-ru.yml'), 'utf8');
   assert.match(yml, /- name: Commit a changed extract or cycle\n(?:\s+#.*\n)*\s+if: always\(\) && steps\.due\.outputs\.due == 'true'/);
 });
+
+test('the history job: first run starts the branch, later runs add day files only', () => {
+  const {base, bare} = remote({'claude/history': {'v1/state.json': '{"next":"x"}'}});
+  const checkout = stepScript('history.yml', 'Check out the history branch');
+  const stage = stepScript('history.yml', 'Stage, and stop unless every other change is a new day file');
+  const commit = stepScript('history.yml', 'Commit and push (append only)');
+  const first = runStep(checkout, {base, cwd: ROOT});
+  assert.equal(first.status, 0, first.stderr);
+  const dir = first.env.HISTORY_DIR;
+  assert.ok(!existsSync(path.join(dir, 'v1/state.json')), 'nothing was taken from claude/history');
+  mkdirSync(path.join(dir, 'v1/aviation/2024/06'), {recursive: true});
+  writeFileSync(path.join(dir, 'v1/aviation/2024/06/01.ndjson.gz'), 'day1');
+  writeFileSync(path.join(dir, 'v1/state.json'), '{"next":"2024-06-02"}\n');
+  const env = {HISTORY_DIR: dir};
+  assert.equal(runStep(stage, {base, cwd: ROOT, extraEnv: env}).status, 0);
+  const pushed = runStep(commit, {base, cwd: ROOT, extraEnv: env});
+  assert.equal(pushed.status, 0, pushed.stderr);
+  assert.equal(git(bare, 'show', 'refs/heads/history:v1/aviation/2024/06/01.ndjson.gz'), 'day1');
+  assert.match(git(bare, 'log', '-1', '--format=%s', 'refs/heads/history'), /Past NOTAMs up to 2024-06-02/);
+  assert.match(git(bare, 'show', 'refs/heads/history:README.md'), /^Written by the history workflow/);
+  // Second run: only the state and README are checked out; a new day is added.
+  const second = runStep(checkout, {base, cwd: ROOT});
+  assert.equal(second.status, 0, second.stderr);
+  const dir2 = second.env.HISTORY_DIR;
+  assert.ok(!existsSync(path.join(dir2, 'v1/aviation/2024/06/01.ndjson.gz')), 'day files stay on the server');
+  assert.match(readFileSync(path.join(dir2, 'v1/state.json'), 'utf8'), /2024-06-02/);
+  mkdirSync(path.join(dir2, 'v1/aviation/2024/06'), {recursive: true});
+  writeFileSync(path.join(dir2, 'v1/aviation/2024/06/02.ndjson.gz'), 'day2');
+  writeFileSync(path.join(dir2, 'v1/state.json'), '{"next":"2024-06-03"}\n');
+  assert.equal(runStep(stage, {base, cwd: ROOT, extraEnv: {HISTORY_DIR: dir2}}).status, 0);
+  assert.equal(runStep(commit, {base, cwd: ROOT, extraEnv: {HISTORY_DIR: dir2}}).status, 0);
+  assert.equal(git(bare, 'rev-list', '--count', 'refs/heads/history').trim(), '2', 'no force push: history grows');
+  assert.equal(git(bare, 'show', 'refs/heads/history:v1/aviation/2024/06/01.ndjson.gz'), 'day1', 'the first day is kept');
+  // A run that would rewrite a day file, or add anything else, is refused.
+  const third = runStep(checkout, {base, cwd: ROOT});
+  const dir3 = third.env.HISTORY_DIR;
+  git(dir3, 'sparse-checkout', 'add', '/v1/aviation/2024/06/01.ndjson.gz');
+  writeFileSync(path.join(dir3, 'v1/aviation/2024/06/01.ndjson.gz'), 'changed');
+  const refused = runStep(stage, {base, cwd: ROOT, extraEnv: {HISTORY_DIR: dir3}});
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stdout, /may only gain day files/);
+  const fourth = runStep(checkout, {base, cwd: ROOT});
+  writeFileSync(path.join(fourth.env.HISTORY_DIR, 'other.txt'), 'x');
+  assert.notEqual(runStep(stage, {base, cwd: ROOT, extraEnv: {HISTORY_DIR: fourth.env.HISTORY_DIR}}).status, 0);
+  // Nothing new: nothing is committed.
+  const fifth = runStep(checkout, {base, cwd: ROOT});
+  assert.equal(runStep(stage, {base, cwd: ROOT, extraEnv: {HISTORY_DIR: fifth.env.HISTORY_DIR}}).status, 0);
+  assert.match(runStep(commit, {base, cwd: ROOT, extraEnv: {HISTORY_DIR: fifth.env.HISTORY_DIR}}).stdout, /Nothing changed/);
+  assert.notEqual(runStep(checkout, {base: path.join(base, 'nowhere'), cwd: ROOT}).status, 0);
+});
+
+test('the history job hands over only after a run that read days and left more', () => {
+  const yml = readFileSync(path.join(ROOT, '.github/workflows/history.yml'), 'utf8');
+  assert.match(yml, /- name: Start the next run\n(?:\s+#.*\n)*\s+if: \$\{\{ success\(\) && steps\.read\.outputs\.more == 'true' && steps\.read\.outputs\.days != '0' && vars\.NOTAM_HISTORY != 'off' \}\}/);
+  assert.match(yml, /if: github\.ref == 'refs\/heads\/main' && vars\.NOTAM_HISTORY != 'off'/);
+  // A change the check refused is staged already: the commit runs only after the check passed.
+  assert.match(yml, /- name: Stage, and stop unless every other change is a new day file\n\s+id: stage\n/);
+  assert.match(yml, /- name: Commit and push \(append only\)\n\s+if: \$\{\{ !cancelled\(\) && steps\.stage\.outcome == 'success' \}\}\n/);
+  assert.match(yml, /group: notam-history\n\s+cancel-in-progress: false/);
+});
