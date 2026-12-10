@@ -1,0 +1,451 @@
+{
+ "at": "2026-12-10T21:31:08.173Z",
+ "robots": {
+  "status": 200,
+  "type": "text/plain; charset=UTF-8",
+  "location": null,
+  "text": "User-agent: Googlebot\r\nDisallow: /aim/boardList.do\r\nDisallow: /aim/minwonList.do\r\n\r\nDisallow: /xNotam/searchALLNotam.do\r\nDisallow: /xNotam/searchValidNotam.do\r\nDisallow: /pib/aisSearch.do\r\nDisallow: /etod/etodSeach.do"
+ },
+ "page": {
+  "status": 200,
+  "location": null,
+  "bytes": 34393,
+  "notes": [
+   "보업무 관계 기관 연락처 AIP e-AIP 전자 항공정보간행물 제공 NOTAM VALID NOTAM 현재 유효한 국내/외 항공고시보 검색 및 확인 SEARCH(ALL) 발행일을 기준으로 항공고시보 검색 및 확인 SEARCH AT MAP 항공고시보 지도에서 검색 및 확인 SMS 임시 비행금지구역 문자 알림 서비스 신청 ROUTE BASED SEARCH 전체 항공로 관련 항공고시보 검색 및 확인 Pre Flight Info Pre Flight Info(PIB) 비행전 정보 검색 및 확인 TOD&AMDB TOD 공항 및 주변지역 지형 및 장애물 조회 AMDB 공항 시설정보 조",
+   " Close (41059) 대구광역시 동구 매여로1길 50-12 항공교통본부 Copyright© Ministry of Land, Infrastructure and Transport"
+  ]
+ },
+ "searches": [
+  {
+   "label": "I RJJJ 2024-06-01 day",
+   "params": {
+    "inorout": "I",
+    "airport": "RJJJ",
+    "from": "2024-06-01T00:00",
+    "to": "2024-06-02T00:00"
+   },
+   "status": 200,
+   "bytes": 97083,
+   "keys": [
+    "DATA",
+    "Total"
+   ],
+   "total": 96,
+   "rows": 96,
+   "fields": [
+    "LOCATION",
+    "QCODE_MEAN",
+    "SERIES",
+    "ISSUE_TIME",
+    "QCODE",
+    "EFFECTIVEEND",
+    "FIR",
+    "NOTAM_NO",
+    "ECODE",
+    "AIS_TYPE",
+    "FULL_TEXT",
+    "SEQ",
+    "EFFECTIVESTART"
+   ],
+   "issueMin": "2406010008",
+   "issueMax": "2406012325",
+   "locations": {
+    "RJJJ": 96
+   },
+   "samples": [
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Flow control procedure / Activated",
+     "SERIES": "X",
+     "ISSUE_TIME": "2406012325",
+     "QCODE": "QPFCA",
+     "EFFECTIVEEND": "2406020150",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "X2278/24",
+     "ECODE": "FLOW CTL AS FLW,\r\n1.AREA : SECTOR N53\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N53\r\nRMK/REF AIP ENR1.9-1",
+     "AIS_TYPE": "X",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012325 RJAAYNYX\r\n(X2278/24 NOTAMN\r\nQ)RJJJ/QPFCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2406012340 C)2406020150\r\nE)FLOW CTL AS FLW,\r\n1.AREA : SECTOR N53\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N53\r\nRMK/REF AIP ENR1.9-1)\r\n",
+     "SEQ": "12941494",
+     "EFFECTIVESTART": "2406012340"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Flow control procedure / Activated",
+     "SERIES": "X",
+     "ISSUE_TIME": "2406012313",
+     "QCODE": "QPFCA",
+     "EFFECTIVEEND": "2406020230",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "X2277/24",
+     "ECODE": "FLOW CTL AS FLW,\r\n1.AREA : SECTOR F08\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR F08\r\nRMK/REF AIP ENR1.9-1",
+     "AIS_TYPE": "X",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012313 RJAAYNYX\r\n(X2277/24 NOTAMN\r\nQ)RJJJ/QPFCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2406012315 C)2406020230\r\nE)FLOW CTL AS FLW,\r\n1.AREA : SECTOR F08\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR F08\r\nRMK/REF AIP ENR1.9-1)\r\n",
+     "SEQ": "12941485",
+     "EFFECTIVESTART": "2406012315"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Unmanned aircraft / Plain language",
+     "SERIES": "U",
+     "NOTAM_NO": "U1697/24",
+     "ISSUE_TIME": "2406012312",
+     "ECODE": "UNMANNED ACFT\r\nNOTAM CNL",
+     "AIS_TYPE": "U",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012312 RJAAYNYX\r\n(U1697/24 NOTAMC U1630/24\r\nQ)RJJJ/QWUXX/IV/BO/W/000/072/3615N13657E002\r\nA)RJJJ B)2406012312\r\nE)UNMANNED ACFT\r\nNOTAM CNL)\r\n",
+     "QCODE": "QWUXX",
+     "SEQ": "12941484",
+     "FIR": "RJJJ",
+     "EFFECTIVESTART": "2406012312"
+    }
+   ]
+  },
+  {
+   "label": "I RJJJ 2024-09-01 day",
+   "params": {
+    "inorout": "I",
+    "airport": "RJJJ",
+    "from": "2024-09-01T00:00",
+    "to": "2024-09-02T00:00"
+   },
+   "status": 200,
+   "bytes": 92286,
+   "keys": [
+    "DATA",
+    "Total"
+   ],
+   "total": 89,
+   "rows": 89,
+   "fields": [
+    "LOCATION",
+    "QCODE_MEAN",
+    "SERIES",
+    "NOTAM_NO",
+    "ISSUE_TIME",
+    "ECODE",
+    "AIS_TYPE",
+    "FULL_TEXT",
+    "QCODE",
+    "SEQ",
+    "FIR",
+    "EFFECTIVESTART"
+   ],
+   "issueMin": "2409010040",
+   "issueMax": "2409012356",
+   "locations": {
+    "RJJJ": 89
+   },
+   "samples": [
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Significant volcanic activity / Plain language",
+     "SERIES": "R",
+     "NOTAM_NO": "R1607/24",
+     "ISSUE_TIME": "2409012356",
+     "ECODE": "VOLCANIC ACTIVITY INFO\r\nSUWANOSEJIMA(KAGOSHIMA-GUN)\r\nNOTAM CNL",
+     "AIS_TYPE": "R",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012356 RJAAYNYX\r\n(R1607/24 NOTAMC R1606/24\r\nQ)RJJJ/QWWXX/IV/NBO/W/000/060/2938N12943E120\r\nA)RJJJ B)2409012355\r\nE)VOLCANIC ACTIVITY INFO\r\nSUWANOSEJIMA(KAGOSHIMA-GUN)\r\nNOTAM CNL)\r\n",
+     "QCODE": "QWWXX",
+     "SEQ": "13294137",
+     "FIR": "RJJJ",
+     "EFFECTIVESTART": "2409012355"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Area navigation route / Activated",
+     "SERIES": "Q",
+     "ISSUE_TIME": "2409012253",
+     "QCODE": "QANCA",
+     "EFFECTIVEEND": "2409032100",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "Q2259/24",
+     "ECODE": "REF AIP ENR3.3\r\nCDR ARE ESTABLISHED AS FLW,\r\n    RTE         PERIOD                 MNM APPLICABLE ALT\r\n1)  Z29         2409031500/2409032100  MEA\r\n2)  Z31         2409031500/2409032100  MEA\r\n3)  Z32         2409031500/2409032100  MEA\r\n4)  Z34         2409031500/2409032100  MEA",
+     "AIS_TYPE": "Q",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012253 RJAAYNYX\r\n(Q2259/24 NOTAMN\r\nQ)RJJJ/QANCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2409022100 C)2409032100\r\nE)REF AIP ENR3.3\r\nCDR ARE ESTABLISHED AS FLW,\r\n    RTE         PERIOD                 MNM APPLICABLE ALT\r\n1)  Z29         2409031500/2409032100  MEA\r\n2)  Z31         2409031500/2409032100  MEA\r\n3)  Z32         2409031500/2409032100  MEA\r\n4)  Z34         2409031500/2409032100  MEA)\r\n",
+     "SEQ": "13294083",
+     "EFFECTIVESTART": "2409022100"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Controller-pilot data link communications (details) / Plain language",
+     "SERIES": "Q",
+     "ISSUE_TIME": "2409012239",
+     "QCODE": "QCDXX",
+     "EFFECTIVEEND": "2409041730",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "Q2258/24",
+     "ECODE": "CPDLC SER WI DOMESTIC DATA LINK AIRSPACE NOT PROVIDED\r\nDUE TO MAINT",
+     "AIS_TYPE": "Q",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012239 RJAAYNYX\r\n(Q2258/24 NOTAMN\r\nQ)RJJJ/QCDXX/IV/BO/E/000/999/3310N14118E999\r\nA)RJJJ B)2409041425 C)2409041730\r\nE)CPDLC SER WI DOMESTIC DATA LINK AIRSPACE NOT PROVIDED\r\nDUE TO MAINT)\r\n",
+     "SEQ": "13294067",
+     "EFFECTIVESTART": "2409041425"
+    }
+   ]
+  },
+  {
+   "label": "I RJJJ 2024-11-01 day",
+   "params": {
+    "inorout": "I",
+    "airport": "RJJJ",
+    "from": "2024-11-01T00:00",
+    "to": "2024-11-02T00:00"
+   },
+   "status": 200,
+   "bytes": 107407,
+   "keys": [
+    "DATA",
+    "Total"
+   ],
+   "total": 203,
+   "rows": 100,
+   "fields": [
+    "LOCATION",
+    "QCODE_MEAN",
+    "SERIES",
+    "ISSUE_TIME",
+    "QCODE",
+    "EFFECTIVEEND",
+    "FIR",
+    "NOTAM_NO",
+    "ECODE",
+    "AIS_TYPE",
+    "FULL_TEXT",
+    "SEQ",
+    "EFFECTIVESTART"
+   ],
+   "issueMin": "2411010801",
+   "issueMax": "2411012337",
+   "locations": {
+    "RJJJ": 100
+   },
+   "samples": [
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Flow control procedure / Activated",
+     "SERIES": "X",
+     "ISSUE_TIME": "2411012337",
+     "QCODE": "QPFCA",
+     "EFFECTIVEEND": "2411020220",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "X5216/24",
+     "ECODE": "FLOW CTL AS FLW,\r\n1.AREA : SECTOR N51\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N51\r\nRMK/REF AIP ENR1.9-1",
+     "AIS_TYPE": "X",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012337 RJAAYNYX\r\n(X5216/24 NOTAMN\r\nQ)RJJJ/QPFCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2411012345 C)2411020220\r\nE)FLOW CTL AS FLW,\r\n1.AREA : SECTOR N51\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N51\r\nRMK/REF AIP ENR1.9-1)\r\n",
+     "SEQ": "13542008",
+     "EFFECTIVESTART": "2411012345"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Flow control procedure / Activated",
+     "SERIES": "X",
+     "ISSUE_TIME": "2411012335",
+     "QCODE": "QPFCA",
+     "EFFECTIVEEND": "2411020220",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "X5215/24",
+     "ECODE": "FLOW CTL AS FLW,\r\n1.AREA : SECTOR N52\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N52\r\nRMK/REF AIP ENR1.9-1",
+     "AIS_TYPE": "X",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012335 RJAAYNYX\r\n(X5215/24 NOTAMN\r\nQ)RJJJ/QPFCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2411012340 C)2411020220\r\nE)FLOW CTL AS FLW,\r\n1.AREA : SECTOR N52\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N52\r\nRMK/REF AIP ENR1.9-1)\r\n",
+     "SEQ": "13542007",
+     "EFFECTIVESTART": "2411012340"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Obstacle lights on ... (specify) / Unserviceable",
+     "SERIES": "V",
+     "ISSUE_TIME": "2411012240",
+     "QCODE": "QOLAS",
+     "EFFECTIVEEND": "2411100700",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "V4123/24",
+     "ECODE": "OBST LGT ON POWER LINE TOWER-U/S\r\nPSN:331228.2N1322324.0E(UWAJIMA-SHI IN EHIME) HGT:283FT AMSL\r\nRMK/1. OBST LGT IN PLACE OF OBST LGT AND OBST DAY MARKING\r\n       FOR POWER LINE\r\n    2. OTHER SIDE TOWER\r\n       PSN:331239.2N1322251.0E(UWAJIMA-SHI IN EHIME) HGT:398FT AMSL",
+     "AIS_TYPE": "V",
+     "FULL_TEXT": "GG RKZZNAXX\r\n012240 RJAAYNYX\r\n(V4123/24 NOTAMN\r\nQ)RJJJ/QOLAS/IV/M/E/000/004/3313N13223E005\r\nA)RJJJ B)2411100400 C)2411100700\r\nE)OBST LGT ON POWER LINE TOWER-U/S\r\nPSN:331228.2N1322324.0E(UWAJIMA-SHI IN EHIME) HGT:283FT AMSL\r\nRMK/1. OBST LGT IN PLACE OF OBST LGT AND OBST DAY MARKING\r\n       FOR POWER LINE\r\n    2. OTHER SIDE TOWER\r\n       PSN:331239.2N1322251.0E(UWAJIMA-SHI IN EHIME) HGT:398FT AMSL\r\nF)SFC G)398FT AMSL)\r\n",
+     "SEQ": "13541956",
+     "EFFECTIVESTART": "2411100400"
+    }
+   ]
+  },
+  {
+   "label": "I RJJJ 2024-11-20 day",
+   "params": {
+    "inorout": "I",
+    "airport": "RJJJ",
+    "from": "2024-11-20T00:00",
+    "to": "2024-11-21T00:00"
+   },
+   "status": 200,
+   "bytes": 89746,
+   "keys": [
+    "DATA",
+    "Total"
+   ],
+   "total": 106,
+   "rows": 100,
+   "fields": [
+    "LOCATION",
+    "QCODE_MEAN",
+    "SERIES",
+    "ISSUE_TIME",
+    "QCODE",
+    "EFFECTIVEEND",
+    "FIR",
+    "NOTAM_NO",
+    "ECODE",
+    "AIS_TYPE",
+    "FULL_TEXT",
+    "SEQ",
+    "EFFECTIVESTART"
+   ],
+   "issueMin": "2411200048",
+   "issueMax": "2411202338",
+   "locations": {
+    "RJJJ": 100
+   },
+   "samples": [
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Flow control procedure / Activated",
+     "SERIES": "Z",
+     "ISSUE_TIME": "2411202338",
+     "QCODE": "QPFCA",
+     "EFFECTIVEEND": "2411211200",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "Z2280/24",
+     "ECODE": "FLOW CTL AT FIR BDRY AS FLW,\r\n1.RTE  : A593/Y592\r\n2.ACFT : WB FOR ZSPD\r\n3.PROC : 6MIN INTERVAL REGARDLESS OF ALT WILL BE APPLIED AT ONIKU\r\nRMK/REF AIP ENR1.9-1",
+     "AIS_TYPE": "Z",
+     "FULL_TEXT": "GG RKZZNAXX\r\n202338 RJAAYNYX\r\n(Z2280/24 NOTAMN\r\nQ)RJJJ/QPFCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2411210420 C)2411211200\r\nE)FLOW CTL AT FIR BDRY AS FLW,\r\n1.RTE  : A593/Y592\r\n2.ACFT : WB FOR ZSPD\r\n3.PROC : 6MIN INTERVAL REGARDLESS OF ALT WILL BE APPLIED AT ONIKU\r\nRMK/REF AIP ENR1.9-1)\r\n",
+     "SEQ": "13616411",
+     "EFFECTIVESTART": "2411210420"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Flow control procedure / Activated",
+     "SERIES": "Y",
+     "ISSUE_TIME": "2411202337",
+     "QCODE": "QPFCA",
+     "EFFECTIVEEND": "2411211230",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "Y2076/24",
+     "ECODE": "FLOW CTL AS FLW,\r\n1.AREA : ATS RTE A593/Y592\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR ZSPD VIA ONIKU\r\nRMK/REF AIP ENR1.9-1",
+     "AIS_TYPE": "Y",
+     "FULL_TEXT": "GG RKZZNAXX\r\n202337 RJAAYNYX\r\n(Y2076/24 NOTAMN\r\nQ)RJJJ/QPFCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2411210115 C)2411211230\r\nE)FLOW CTL AS FLW,\r\n1.AREA : ATS RTE A593/Y592\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR ZSPD VIA ONIKU\r\nRMK/REF AIP ENR1.9-1)\r\n",
+     "SEQ": "13616410",
+     "EFFECTIVESTART": "2411210115"
+    },
+    {
+     "LOCATION": "RJJJ",
+     "QCODE_MEAN": "Flow control procedure / Activated",
+     "SERIES": "X",
+     "ISSUE_TIME": "2411202334",
+     "QCODE": "QPFCA",
+     "EFFECTIVEEND": "2411210240",
+     "FIR": "RJJJ",
+     "NOTAM_NO": "X5517/24",
+     "ECODE": "FLOW CTL AS FLW,\r\n1.AREA : SECTOR N51\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N51\r\nRMK/REF AIP ENR1.9-1",
+     "AIS_TYPE": "X",
+     "FULL_TEXT": "GG RKZZNAXX\r\n202334 RJAAYNYX\r\n(X5517/24 NOTAMN\r\nQ)RJJJ/QPFCA/I/NBO/E/000/999/3310N14118E999\r\nA)RJJJ B)2411202334 C)2411210240\r\nE)FLOW CTL AS FLW,\r\n1.AREA : SECTOR N51\r\n2.PROC : EXP DEP CLR TIME WILL BE ISSUED TO ACFT FOR SECTOR N51\r\nRMK/REF AIP ENR1.9-1)\r\n",
+     "SEQ": "13616402",
+     "EFFECTIVESTART": "2411202334"
+    }
+   ]
+  },
+  {
+   "label": "I RKRR,RKSO 2025-06-01 day",
+   "params": {
+    "inorout": "I",
+    "airport": "RKRR,RKSO",
+    "from": "2025-06-01T00:00",
+    "to": "2025-06-02T00:00"
+   },
+   "status": 200,
+   "bytes": 17739,
+   "keys": [
+    "DATA",
+    "Total"
+   ],
+   "total": 8,
+   "rows": 8,
+   "fields": [
+    "LOCATION",
+    "QCODE_MEAN",
+    "SERIES",
+    "ISSUE_TIME",
+    "QCODE",
+    "EFFECTIVEEND",
+    "FIR",
+    "NOTAM_NO",
+    "ECODE",
+    "AIS_TYPE",
+    "FULL_TEXT",
+    "SEQ",
+    "EFFECTIVESTART"
+   ],
+   "issueMin": "2506010000",
+   "issueMax": "2506010808",
+   "locations": {
+    "RKRR": 8
+   },
+   "samples": [
+    {
+     "LOCATION": "RKRR",
+     "QCODE_MEAN": "ATS route (specify) / Installed",
+     "SERIES": "Z",
+     "ISSUE_TIME": "2506010808",
+     "QCODE": "QARCS",
+     "EFFECTIVEEND": "2506022100",
+     "FIR": "RKRR",
+     "NOTAM_NO": "Z0596/25",
+     "ECODE": "CONDITIONAL ROUTE(CDR2) AVBL AS FLW, NEW\r\nNR ROUTE              TIME FM    TIME TO   LOWER LVL      UPPER LVL\r\n1 MASTA-UPGOS         06021300   06022100  6,000FT AMSL   FL600\r\n\r\n2 RUGMA-ANROD         06021300   06022100  11,000FT AMSL  FL600\r\n\r\n3 BOPTA-PONIK         06021300   06022100  FL150          FL600\r\n\r\n4 KARBU-LANAT         06021300   06022100  FL150          FL600",
+     "AIS_TYPE": "Z",
+     "FULL_TEXT": "GG RKZZNAXX\r\n010808 RKRRYNYX\r\n(Z0596/25 NOTAMN  \r\nQ)RKRR/QARCS/I/NBO/E/000/999/3535N12700E999\r\nA)RKRR B)2506021300 C)2506022100\r\nE)CONDITIONAL ROUTE(CDR2) AVBL AS FLW, NEW\r\nNR ROUTE              TIME FM    TIME TO   LOWER LVL      UPPER LVL\r\n1 MASTA-UPGOS         06021300   06022100  6,000FT AMSL   FL600\r\n\r\n2 RUGMA-ANROD         06021300   06022100  11,000FT AMSL  FL600\r\n\r\n3 BOPTA-PONIK         06021300   06022100  FL150          FL600\r\n\r\n4 KARBU-LANAT         06021300   06022100  FL150         ",
+     "SEQ": "14398158",
+     "EFFECTIVESTART": "2506021300"
+    },
+    {
+     "LOCATION": "RKRR",
+     "QCODE_MEAN": "Checklist / Checklist",
+     "SERIES": "Z",
+     "ISSUE_TIME": "2506010003",
+     "QCODE": "QKKKK",
+     "EFFECTIVEEND": "2507011500",
+     "FIR": "RKRR",
+     "NOTAM_NO": "Z0595/25",
+     "ECODE": "CHECKLIST\r\nYEAR=2025 0338 0340 0472 0473 0474 0475 0476 0477 0478 0479 0480\r\n0549 0569 0578 0579 0580 0581 0582 0583 0586 0588 0590 0592 0594\r\n\r\nLATEST PUBLICATIONS\r\nAIRAC AIP AMDT : 6/25 EFFECTIVE 1600 UTC 09 JUL 2025\r\nAIRAC AIP SUP : 54/25 EFFECTIVE 1600 UTC 09 JUL 2025\r\nAIP AMDT : 6/25\r\nAIP SUP : 51/25\r\nAIC : 5/25\r\n\r\nCHECKLIST OF SUP AND AIC\r\nAIRAC AIP SUP : 2/23, 45/24, 56/24, 15/25, 24/25, 25/25, 26/25,\r\n27/25, 28/25, 29/25, 30/25, 31/25, 32/25, 39/25, 40/25, 43/25, \r\n44/25, 45/25, 46/25, 4",
+     "AIS_TYPE": "Z",
+     "FULL_TEXT": "GG RKZZNAXX\r\n010003 RKRRYNYX\r\n(Z0595/25 NOTAMR Z0471/25 \r\nQ)RKRR/QKKKK/K/K/K/000/999/3535N12700E999\r\nA)RKRR B)2506010000 C)2507011500EST\r\nE)CHECKLIST\r\nYEAR=2025 0338 0340 0472 0473 0474 0475 0476 0477 0478 0479 0480\r\n0549 0569 0578 0579 0580 0581 0582 0583 0586 0588 0590 0592 0594\r\n\r\nLATEST PUBLICATIONS\r\nAIRAC AIP AMDT : 6/25 EFFECTIVE 1600 UTC 09 JUL 2025\r\nAIRAC AIP SUP : 54/25 EFFECTIVE 1600 UTC 09 JUL 2025\r\nAIP AMDT : 6/25\r\nAIP SUP : 51/25\r\nAIC : 5/25\r\n\r\nCHECKLIST OF SUP AND AIC\r\nAIRAC AIP SU",
+     "SEQ": "14397246",
+     "EFFECTIVESTART": "2506010000"
+    },
+    {
+     "LOCATION": "RKRR",
+     "QCODE_MEAN": "Checklist / Checklist",
+     "SERIES": "E",
+     "ISSUE_TIME": "2506010002",
+     "QCODE": "QKKKK",
+     "EFFECTIVEEND": "2507011500",
+     "FIR": "RKRR",
+     "NOTAM_NO": "E1756/25B02",
+     "ECODE": "AIP SUP : 23/10, 2/23, 8/23, 11/23, 9/24, 17/24, 19/24, 27/24,\r\n40/24, 41/24, 47/24, 48/24, 50/24, 62/24, 66/24, 67/24, 68/24, \r\n73/24, 75/24, 76/24, 80/24, 1/25, 4/25, 5/25, 8/25, 9/25, 10/25, \r\n11/25, 12/25, 13/25, 14/25, 18/25, 20/25, 21/25, 22/25, 33/25, \r\n34/25, 35/25, 37/25, 38/25, 41/25, 42/25, 49/25, 50/25, 51/25\r\nAIC :  5/21, 7/21, 1/25, 2/25, 3/25, 4/25, 5/25",
+     "AIS_TYPE": "E",
+     "FULL_TEXT": "GG RKZZNAXX\r\n010002 RKRRYNYX\r\n(E1756/25B02 NOTAMR E1427/25 \r\nQ)RKRR/QKKKK/K/K/K/000/999/3535N12700E999\r\nA)RKRR B)2506010000 C)2507011500EST\r\nE)AIP SUP : 23/10, 2/23, 8/23, 11/23, 9/24, 17/24, 19/24, 27/24,\r\n40/24, 41/24, 47/24, 48/24, 50/24, 62/24, 66/24, 67/24, 68/24, \r\n73/24, 75/24, 76/24, 80/24, 1/25, 4/25, 5/25, 8/25, 9/25, 10/25, \r\n11/25, 12/25, 13/25, 14/25, 18/25, 20/25, 21/25, 22/25, 33/25, \r\n34/25, 35/25, 37/25, 38/25, 41/25, 42/25, 49/25, 50/25, 51/25\r\nAIC :  5/21, 7/21, 1/25, 2/25, 3/",
+     "SEQ": "14397241",
+     "EFFECTIVESTART": "2506010000"
+    }
+   ]
+  },
+  {
+   "label": "I ALL80 2025-06-01 day x1000",
+   "params": {
+    "inorout": "I",
+    "airport": "RJJJ,RJSM,RJCJ,RJTY,RJTA,RJOI,RODN,ROTM,ROAH,RJAH,RJST,RJTJ,RJNG,RJNK,RJNH,RJFY,RJFN,RJFZ,RJFA,RJOH,RJNA,ZYSH,ZBPE,ZSHA,ZGZU,ZPKM,ZHWH,ZLHW,ZWUQ,ZJSA,RCAA,RCPO,RCMQ,RCKU,RCSQ,RCNN,RCDC,RCSS,RCQS,RCYU,RCAY,RCQC,RKRR,RKSO,RKJK,RKSG,RKTI,RKTU,RKSW,RKTP,RKTY,RKSM,RKPE,RKTE,RKTN,RKNN,ZKKP,ZKPY,ZKWS,RPHI,RPLC,RPLB,RPVP,RPVM,RPLS,RPMZ,RPML,RPMD,RPUT,RPUY,RPVI,RPMC,UHHH,UHMM,UEEE,UIII,UHWW,UHSS,UHPP,UHMA",
+    "from": "2025-06-01T00:00",
+    "to": "2025-06-02T00:00",
+    "rows": "1000"
+   },
+   "status": 400,
+   "bytes": 40,
+   "head": "TOO_MANY_AIRPORTS: max 20 (requested 80)"
+  }
+ ],
+ "allowed": true
+}
