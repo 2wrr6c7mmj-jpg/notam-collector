@@ -313,6 +313,7 @@ test('a skip after a stop keeps its reason; a day read before the rule is marked
   assert.equal(r.state.done, true);
   assert.deepEqual(r.state.skipped, [{from: '2023-12-12', to: '2023-12-15', at: '2026-12-11T00:00:00.000Z', reason: 'within 8 days of the source\'s 3-year retention', after: 'failed: 2023-12-12 short'}]);
   assert.equal(r.state.days['2023-12-11'].atFront, '2026-12-11T00:00:00.000Z');
+  assert.equal(r.state.stopped, null, 'a skip to the end leaves no stop behind');
 });
 
 test('a 4xx other than a refusal is not retried', async () => {

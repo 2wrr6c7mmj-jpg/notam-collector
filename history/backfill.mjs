@@ -216,6 +216,7 @@ export async function backfill({dir, search = client(), retry = false, now = Dat
         for (const [d, v] of Object.entries(state.days)) if (d < front && !v.at && !v.atFront) v.atFront = at;
         state.next = front;
         state.edge = [];
+        if (state.next > end) state.stopped = null;
         writeState(dir, state);
         if (state.next > end) break;
       }

@@ -146,7 +146,7 @@ node archive/rebuild.mjs --dir ../archive --all --check
 | パス | 中身 |
 | --- | --- |
 | `v1/aviation/YYYY/MM/DD.ndjson.gz` | その日（UTC）に発行された NOTAM。gzip、1行に1件、`SEQ` の順。相手の項目（`SEQ`・`AIS_TYPE`・`SERIES`・`NOTAM_NO`・`LOCATION`・`FIR`・`QCODE`・`ISSUE_TIME`・`EFFECTIVESTART`・`EFFECTIVEEND`・`ECODE`・`FULL_TEXT`）を文字列のまま持つ。一度書いたら変えない |
-| `v1/state.json` | 最も古い日（`firstDay`）、次に読む日（`next`）、終わりの日（`end`）、読んだ日ごとの行数・組ごとの `Total`・読んだ時刻（`at`。端の近くで読んだかもしれない日は `atFront`）、前の日から回した 00:00 の行（`edge`）、止まった時刻・理由・続けて止まった回数（`stopped`）、保持の端で飛ばした範囲（`skipped`） |
+| `v1/state.json` | 最も古い日（`firstDay`）、次に読む日（`next`）、終わりの日（`end`）、読んだ日ごとの行数・組ごとの `Total`・読んだ時刻（`at`。端の近くで読んだかもしれない日には、その印を付けた時刻 `atFront`）、前の日から回した 00:00 の行（`edge`）、止まった時刻・理由・続けて止まった回数（`stopped`）、保持の端で飛ばした範囲（`skipped`） |
 
 コミットの前に、日のファイルが新しいファイルだけで、ほかに変わったのが `v1/state.json` と `README.md` だけであることを確かめます。確かめが通らなければコミットしません。`FULL_TEXT` は AFTN の電文（宛先行と `(` … `)` の本文）です。画面に出す形への変換は notam-auto-update の側で行います。地点の一覧が変わったら、続きは読まずに止まります（`state.codes` と照らす）。
 
