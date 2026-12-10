@@ -7,7 +7,8 @@ run-name: history-${{ github.event_name }}
 # history branch (append only), and starts the next run while days remain.
 # The schedule restarts the chain when it breaks. After a stop (the source
 # refused or kept failing) runs wait 3 h, doubling to 24 h (24 h after a
-# refusal), and after 8 stops in a row stay stopped (README). Once the end day
+# refusal), and after 8 stops in a row stay stopped (README). A manual run with
+# the input retry reads at once, within that wait. Once the end day
 # is read, runs find nothing to do; the schedule can then be removed.
 # Stop: set the repository variable NOTAM_HISTORY to "off" (README).
 on:
@@ -16,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       retry:
-        description: 'Read now, even within the wait after a stop (started by hand after a fix)'
+        description: 'Read now, even within the wait after a stop or a refusal (by hand, after a fix)'
         type: boolean
         default: false
 permissions:

@@ -7,8 +7,8 @@
 //
 //   node history/backfill.mjs --dir <history checkout> [--minutes 40]
 //     [--end 2026-12-03] [--retry true] [--summary <file>] [--output <file>]
-// --retry true: read now even within the wait after a stop (not after
-// MAX_STOPS stops in a row).
+// --retry true: read now even within the wait after a stop, a refusal's
+// included (not after MAX_STOPS stops in a row).
 import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -21,14 +21,15 @@ export const GAP_MS = 5000;
 export const RETRY_WAITS_MS = [30000, 120000];
 /** The archive of published snapshots starts on 2026-12-02; one day of overlap. */
 export const END_DAY = '2026-12-03';
-/** Where the search for the oldest day starts (the source held 2024-06-01 and
- * nothing on 2023-12-01 when checked). */
+/** Where the search for the oldest day starts (well before the source's
+ * 3-year retention; it held 2023-12-11 and nothing older on 2026-12-10). */
 export const SEARCH_FROM = '2023-06-01';
 /** The source keeps about 3 years and removes the oldest days while we read
- * (2026-12-10: 2023-12-12 dropped from 138 to 79 rows in minutes). Days
- * closer than FRONT_MARGIN_DAYS to that front are skipped, not read in part. */
+ * (2026-12-10: 2023-12-12, two days newer than 3 years before, dropped from
+ * 138 to 79 rows in minutes). Days closer than FRONT_MARGIN_DAYS to 3 years
+ * before the time of reading are skipped, not read in part. */
 export const RETENTION_YEARS = 3;
-export const FRONT_MARGIN_DAYS = 4;
+export const FRONT_MARGIN_DAYS = 8;
 export function frontDay(nowMs) {
   const d = new Date(nowMs);
   d.setUTCFullYear(d.getUTCFullYear() - RETENTION_YEARS);
@@ -206,7 +207,13 @@ export async function backfill({dir, search = client(), retry = false, now = Dat
       const front = frontDay(now());
       if (state.next < front) {
         // Too close to the days the source is removing: skip them, once, on record.
-        (state.skipped ||= []).push({from: state.next, to: addDays(front, -1), at: new Date(now()).toISOString(), reason: `within ${FRONT_MARGIN_DAYS} days of the source's ${RETENTION_YEARS}-year retention`});
+        const at = new Date(now()).toISOString(), to = addDays(front, -1) < end ? addDays(front, -1) : end;
+        const skip = {from: state.next, to, at, reason: `within ${FRONT_MARGIN_DAYS} days of the source's ${RETENTION_YEARS}-year retention`};
+        if (state.stopped) skip.after = state.stopped.reason;
+        (state.skipped ||= []).push(skip);
+        // Days read before this rule (no `at`) that are now past the front may
+        // have been read while the source was removing them.
+        for (const [d, v] of Object.entries(state.days)) if (d < front && !v.at && !v.atFront) v.atFront = at;
         state.next = front;
         state.edge = [];
         writeState(dir, state);
@@ -230,7 +237,7 @@ export async function backfill({dir, search = client(), retry = false, now = Dat
       if (existsSync(file)) throw new Error(`${dayPath(day)} already exists`);
       mkdirSync(path.dirname(file), {recursive: true});
       writeFileSync(file, packDay(rows));
-      state.days[day] = {rows: rows.length, totals};
+      state.days[day] = {rows: rows.length, totals, at: new Date(now()).toISOString()};
       state.edge = edgeRows(day, all).map((r) => r.SEQ);
       state.next = nextDay(day);
       state.stopped = null;
@@ -262,6 +269,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const end = a.end || END_DAY;
   if (!DAY.test(end)) throw new Error(`Bad --end ${end}`);
   const search = client();
+  if (a.retry !== undefined && !['true', 'false'].includes(a.retry)) throw new Error(`Bad --retry ${a.retry}`);
   const r = await backfill({dir: a.dir, search, end, retry: a.retry === 'true', budgetMs: Number(a.minutes || 40) * 60000});
   const s = r.state;
   const lines = [

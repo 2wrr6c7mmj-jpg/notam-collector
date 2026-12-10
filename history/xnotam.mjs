@@ -3,9 +3,9 @@
 // with the full ICAO text). Pure helpers; the network loop is backfill.mjs.
 //
 // Checked on 2026-12-10 from GitHub Actions: robots.txt only restricts
-// Googlebot; the search returns NOTAMs issued from 2024-06 (none for
-// 2023-12); at most 20 locations per request; 100 rows per page with a
-// `Total`; the international set ("I") holds Japan, China, Taiwan, Russia,
+// Googlebot; the search keeps about 3 years (oldest 2023-12-11, being
+// removed while read); at most 20 locations per request; 100 rows per page
+// with a `Total`; the international set ("I") holds Japan, China, Taiwan, Russia,
 // Philippines and Korea locations.
 import {readFileSync} from 'node:fs';
 import {gzipSync, gunzipSync} from 'node:zlib';
@@ -45,10 +45,12 @@ export function searchBody({day, codes, page = 1, inorout = 'I'}) {
     sch_from_date: day, sch_from_time: '0000', sch_to_date: nextDay(day), sch_to_time: '0000',
     sch_series: '', sch_notam_no: '', sch_qcode: '', sch_full_text: '', sch_select: '',
     sch_elevation_min: '', sch_elevation_max: '',
-    // The page's grid (IBSheet, DoSearchPaging) sends the page as `ibpage`;
-    // the source ignores ibsheetPageNo and answers 100 rows a page whatever
-    // the size asked (checked 2026-12-10).
-    ibsheetPageNo: String(page), ibsheetRowPerPage: String(ROWS_PER_PAGE), ibpage: String(page),
+    // The page's grid (IBSheet, DoSearchPaging) sends the page as `ibpage`
+    // with `onepagerow`; the source ignores ibsheetPageNo and answers 100 rows
+    // a page whatever the size asked. Sent as the probe that paged sent it
+    // (2026-12-10); the ibsheet* fields are kept from that request too.
+    ibsheetPageNo: String(page), ibsheetRowPerPage: String(ROWS_PER_PAGE),
+    ibpage: String(page), onepagerow: String(ROWS_PER_PAGE),
   });
 }
 
