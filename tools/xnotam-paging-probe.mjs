@@ -29,7 +29,7 @@ async function search(label, extra) {
   await pace();
   const body = new URLSearchParams({
     sch_inorout: 'I', sch_airport: 'RJJJ', sch_fir: '',
-    sch_from_date: '2023-12-12', sch_from_time: '0000', sch_to_date: '2023-12-13', sch_to_time: '0000',
+    sch_from_date: '2024-11-01', sch_from_time: '0000', sch_to_date: '2024-11-02', sch_to_time: '0000',
     sch_series: '', sch_notam_no: '', sch_qcode: '', sch_full_text: '', sch_select: '',
     sch_elevation_min: '', sch_elevation_max: '',
     ibsheetPageNo: '1', ibsheetRowPerPage: '100', ...extra,
@@ -68,17 +68,27 @@ if (!/^user-agent:\s*googlebot/im.test(robots.text) || /^user-agent:\s*\*/im.tes
   const page = await get(`${BASE}/xNotam/index.do?type=search&language=en_US`);
   const srcs = [...page.text.matchAll(/<script[^>]+src=["']([^"']+)["']/g)].map((m) => m[1]).filter((s) => !/^https?:/.test(s) || s.startsWith(BASE));
   result.page = {status: page.status, scripts: srcs, snippets: snippets(page.text, ['searchAllNotam', 'PageNo', 'RowPerPage', 'Paging'])};
-  for (const s of srcs.filter((s) => !/jquery|ibsheet\/ibsheet\.js|ibleaders/i.test(s)).slice(0, 8)) {
+  for (const s of srcs.filter((s) => /index\.js|common\.js|ibsheetinfo|lib\.form/i.test(s))) {
     const url = s.startsWith('http') ? s : new URL(s, `${BASE}/xNotam/`).href;
     const js = await get(url);
-    const sn = snippets(js.text, ['searchAllNotam', 'PageNo', 'RowPerPage', 'SearchMode', 'Paging']);
+    const sn = snippets(js.text, ['searchAllNotam', 'PageNo', 'RowPerPage', 'DoSearchPaging', 'ibpage', 'onepagerow', 'PageParam', 'SearchMode']);
     result.scripts.push({url, status: js.status, bytes: js.text.length, snippets: sn});
   }
-  await search('page1 rows100', {});
-  await search('page2 rows100', {ibsheetPageNo: '2'});
-  await search('page1 rows1000', {ibsheetRowPerPage: '1000'});
-  await search('page1 rows200', {ibsheetRowPerPage: '200'});
-  await search('page2 + pageNo', {ibsheetPageNo: '2', pageNo: '2', iPageNo: '2', currentPage: '2', page: '2'});
-  await search('rows100 start100', {ibsheetPageNo: '2', start: '100', startRow: '100', offset: '100'});
+  {
+    const js = await get(`${BASE}/xNotam/sheet/ibsheet.js?ver=3`);
+    const names = {};
+    for (const w of ['ibpage', 'onepagerow', 'iPageNo', 'PageParam', 'PageParm', 'RowParam', 'pageNo', 'PageNo', 'RowPerPage']) {
+      names[w] = (js.text.match(new RegExp(w, 'g')) || []).length;
+    }
+    result.ibsheetNames = names;
+    result.ibsheetSnippets = snippets(js.text, ['ibpage', 'onepagerow', 'PageParam']).map((x) => ({w: x.w, s: x.s.slice(150, 450)}));
+  }
+  await search('p1', {});
+  await search('p2 ibsheetPageNo', {ibsheetPageNo: '2'});
+  await search('p2 ibpage', {ibpage: '2', onepagerow: '100'});
+  await search('p2 ibpage+ibsheet', {ibsheetPageNo: '2', ibpage: '2', onepagerow: '100'});
+  await search('p2 iPageNo', {iPageNo: '2', ibsheetPageNo: '2'});
+  await search('rows300', {ibsheetRowPerPage: '300'});
+  await search('rows300 onepagerow', {ibsheetRowPerPage: '300', onepagerow: '300'});
 }
 writeFileSync(out, JSON.stringify(result, null, 1));
