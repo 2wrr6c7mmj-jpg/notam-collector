@@ -28,10 +28,16 @@ export const PROBE_CODE = 'RJJJ';
 export const STATE_PATH = 'v1/state.json';
 /** After a stop, runs wait before trying again: 3 h, doubling with each stop
  * in a row up to 24 h; at least 24 h after a refusal. After MAX_STOPS stops
- * in a row the backfill stays stopped until `state.stops` is reset by hand. */
+ * in a row the backfill stays stopped until `state.stopped` is removed by
+ * hand. A run that read days and then failed (not refused) may be retried at
+ * once, by the next run it starts. The wait is measured with SLACK_MS to
+ * spare, so the 3-hourly schedule does not add a whole period to it. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
+export const SLACK_MS = 30 * 60000;
+/** A group other than RJJJ's with no NOTAMs on a day is read again once, this much later. */
+export const EMPTY_RECHECK_MS = 60000;
 
 /** The source said no (401, 403, 429, a redirect): not retried, and runs wait a day. */
 export class Refused extends Error {}
@@ -60,6 +66,7 @@ export function writeState(dir, state) {
 export function waitAfterStop(stopped) {
   if (!stopped) return 0;
   if ((stopped.count || 0) >= MAX_STOPS) return Infinity;
+  if (stopped.retryNow) return 0;
   const backoff = Math.min(MAX_BACKOFF_MS, BACKOFF_MS * 2 ** Math.max(0, (stopped.count || 1) - 1));
   return stopped.refused ? Math.max(MAX_BACKOFF_MS, backoff) : backoff;
 }
@@ -152,7 +159,7 @@ export async function oldestDay(search, {from = SEARCH_FROM, end = END_DAY} = {}
  * for the source's failures: they end the run with `stopped` set, so the days
  * read so far are kept. A run within the wait after a stop does nothing.
  */
-export async function backfill({dir, search = client(), now = Date.now, budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
+export async function backfill({dir, search = client(), now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
   const started = now();
   const groups = groupsOf(codes);
   const probeGroup = groups.findIndex((g) => g.includes(PROBE_CODE));
@@ -164,14 +171,14 @@ export async function backfill({dir, search = client(), now = Date.now, budgetMs
   if (state.done) return {...out, state};
   if (state.codes.join(',') !== codes.join(',')) throw new Error('The location list changed since the backfill began; see the README before going on.');
   const wait = waitAfterStop(state.stopped);
-  if (state.stopped && started - Date.parse(state.stopped.at) < wait) {
+  if (state.stopped && started - Date.parse(state.stopped.at) < wait - SLACK_MS) {
     out.waiting = true;
     out.stopped = wait === Infinity ? `stopped after ${state.stopped.count} stops in a row: ${state.stopped.reason}` : null;
     return {...out, state};
   }
-  const stop = (reason, refused) => {
+  const stop = (reason, refused, retryNow) => {
     out.stopped = reason;
-    state.stopped = {at: new Date(now()).toISOString(), reason, refused, count: (state.stopped?.count || 0) + 1};
+    state.stopped = {at: new Date(now()).toISOString(), reason, refused, retryNow, count: (state.stopped?.count || 0) + 1};
   };
   try {
     const robots = await search.robots();
@@ -185,8 +192,10 @@ export async function backfill({dir, search = client(), now = Date.now, budgetMs
       if (now() - started > budgetMs) { out.more = true; break; }
       const day = state.next, all = [], totals = [];
       for (const [i, g] of groups.entries()) {
-        const {total, rows} = await readGroup(search, day, g);
+        let {total, rows} = await readGroup(search, day, g);
         if (i === probeGroup && total === 0) throw new Error(`${day}: no NOTAMs at all for the group with ${PROBE_CODE}; not writing an empty day`);
+        // A day is written once: an empty group is asked again before it is believed.
+        if (total === 0) { await sleep(EMPTY_RECHECK_MS); ({total, rows} = await readGroup(search, day, g)); }
         totals.push(total);
         all.push(...rows);
       }
@@ -210,10 +219,10 @@ export async function backfill({dir, search = client(), now = Date.now, budgetMs
     if (state.next > end) { state.done = true; out.more = false; }
   } catch (e) {
     const refused = e instanceof Refused;
-    stop(`${refused ? 'refused' : 'failed'}: ${e.message}`, refused);
-    // A run that read days and then failed (not refused) hands over once more;
-    // the next run that reads nothing waits for the schedule.
+    // A run that read days and then failed (not refused) hands over once, and
+    // that next run may read at once; when it fails too, the waits apply.
     out.more = !refused && out.days > 0;
+    stop(`${refused ? 'refused' : 'failed'}: ${e.message}`, refused, out.more);
   }
   writeState(dir, state);
   return {...out, state};

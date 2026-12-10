@@ -97,8 +97,9 @@ jobs:
           git commit -q -m "Past NOTAMs up to ${next}"
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:history
           echo "Pushed $(git rev-parse --short HEAD) to history."
-      # Only after a run that read days and left more to read; a refusal or a
-      # failure waits for the schedule.
+      # Only after a run that read days and left more to read (its time was
+      # spent, or it failed after reading days: then once). A refusal, or a
+      # failure with no day read, waits for the schedule.
       - name: Start the next run
         if: ${{ success() && steps.read.outputs.more == 'true' && steps.read.outputs.days != '0' && vars.NOTAM_HISTORY != 'off' }}
         env:

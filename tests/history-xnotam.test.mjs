@@ -123,7 +123,7 @@ test('the oldest day is found by halving', async () => {
 test('a backfill run: oldest first, a file and a state row per day, then done', async () => {
   const dir = tmp(), src = source({oldest: '2026-11-29', edgeRow: true});
   const codes = collectorCodes();
-  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03', codes});
+  const r = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03', codes});
   assert.equal(r.stopped, null);
   assert.equal(r.state.firstDay, '2026-11-29');
   assert.equal(r.days, 5);
@@ -138,7 +138,7 @@ test('a backfill run: oldest first, a file and a state row per day, then done', 
   assert.ok(!existsSync(path.join(dir, dayPath('2026-11-28'))));
   // A done backfill reads nothing more.
   const before = src.calls;
-  const again = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03', codes});
+  const again = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03', codes});
   assert.equal(again.days, 0);
   assert.equal(src.calls, before);
 });
@@ -147,17 +147,17 @@ test('a run stops at its time budget and the next run goes on from the state', a
   const dir = tmp(), src = source({oldest: '2026-11-25'});
   let t = 0;
   const now = () => (t += 1000);
-  const first = await backfill({dir, search: quick(src.fetcher), now, budgetMs: 15000, end: '2026-12-03'});
+  const first = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, budgetMs: 15000, end: '2026-12-03'});
   assert.equal(first.more, true);
   assert.ok(first.days >= 1 && first.days < 9, `${first.days} days`);
-  const second = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03'});
+  const second = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03'});
   assert.equal(first.days + second.days, 9);
   assert.equal(readState(dir).done, true);
 });
 
 test('a refusal stops the run and keeps the days already read', async () => {
   const dir = tmp(), src = source({oldest: '2026-11-25', refuseAfter: 30});
-  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03'});
+  const r = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03'});
   assert.match(r.stopped, /refused: search answered 403/);
   assert.equal(r.more, false);
   const s = readState(dir);
@@ -168,7 +168,7 @@ test('a refusal stops the run and keeps the days already read', async () => {
 
 test('robots.txt that disallows the search stops before any search', async () => {
   const dir = tmp(), src = source({robots: 'User-agent: *\nDisallow: /xNotam/\n'});
-  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03'});
+  const r = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03'});
   assert.match(r.stopped, /robots/);
   assert.equal(src.calls, 1);
 });
@@ -195,16 +195,37 @@ test('a source that ignores the page number stops after the first repeated page'
 test('an empty day for the RJJJ group is a fault: nothing is written for it', async () => {
   const dir = tmp(), src = source({oldest: '2026-12-01', perDay: (day, code) => (day === '2026-12-02' && code.startsWith('R') && code < 'RK') || (day === '2026-12-02' && code.startsWith('RO')) ? 0 : 2});
   const codes = collectorCodes();
-  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03', codes});
+  const r = await backfill({dir, search: quick(src.fetcher), sleep: async () => {}, end: '2026-12-03', codes});
   assert.match(r.stopped, /2026-12-02: no NOTAMs at all for the group with RJJJ/);
   assert.equal(r.state.next, '2026-12-02');
   assert.ok(!existsSync(path.join(dir, dayPath('2026-12-02'))));
   assert.equal(r.more, true, 'a run that read days and then failed hands over once');
+  // The run it starts reads at once (no wait), finds the same fault, and then waits.
+  const calls = src.calls;
+  const next = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03', codes});
+  assert.equal(next.waiting, false);
+  assert.ok(src.calls > calls);
+  assert.equal(next.more, false);
+  assert.equal(next.state.stopped.count, 2);
+  assert.equal(next.state.stopped.retryNow, false);
+  assert.equal((await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03', codes})).waiting, true);
+});
+
+test('an empty group other than RJJJ\'s is asked again before the day is written', async () => {
+  const dir = tmp(), slept = [];
+  let asked = 0;
+  const src = source({oldest: '2026-12-03', perDay: (day, code) => (code === 'UHMA' ? 0 : code.startsWith('UH') || code.startsWith('UE') || code.startsWith('UI') || code.startsWith('RP') || code.startsWith('ZK') || code.startsWith('RK') ? 0 : 1)});
+  const fetcher = async (url, init) => { if (init?.body && new URLSearchParams(init.body).get('sch_airport').includes('UHMA')) asked++; return src.fetcher(url, init); };
+  const r = await backfill({dir, search: quick(fetcher), sleep: async (ms) => { slept.push(ms); }, end: '2026-12-03'});
+  assert.equal(r.stopped, null);
+  assert.equal(asked, 2);
+  assert.deepEqual(slept, [60000]);
+  assert.equal(r.state.days['2026-12-03'].totals[3], 0);
 });
 
 test('rows issued at 00:00 that the next window leaves out stop the backfill', async () => {
   const dir = tmp(), src = source({oldest: '2026-12-01', edgeRow: true, startInclusive: false});
-  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03'});
+  const r = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), end: '2026-12-03'});
   assert.match(r.stopped, /2026-12-02: rows issued at 00:00 .* are missing/);
   assert.equal(r.state.next, '2026-12-02');
 });
@@ -219,24 +240,24 @@ test('after a stop, runs wait (longer after a refusal) and stop for good after 8
   const dir = tmp(), src = source({oldest: '2026-11-25', refuseAfter: 30});
   let t = Date.parse('2026-12-11T00:00:00Z');
   const now = () => t;
-  const first = await backfill({dir, search: quick(src.fetcher), now, end: '2026-12-03'});
+  const first = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, end: '2026-12-03'});
   assert.match(first.stopped, /refused/);
   assert.equal(first.state.stopped.count, 1);
   assert.equal(first.state.stopped.refused, true);
   assert.equal(first.more, false, 'no handover after a refusal');
   const calls = src.calls, saved = readFileSync(path.join(dir, 'v1/state.json'), 'utf8');
   t += 12 * 3600000;
-  const waiting = await backfill({dir, search: quick(src.fetcher), now, end: '2026-12-03'});
+  const waiting = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, end: '2026-12-03'});
   assert.equal(waiting.waiting, true);
   assert.equal(src.calls, calls, 'no request while waiting');
   assert.equal(readFileSync(path.join(dir, 'v1/state.json'), 'utf8'), saved, 'the state is not rewritten while waiting');
   t += 13 * 3600000;
-  const again = await backfill({dir, search: quick(src.fetcher), now, end: '2026-12-03'});
+  const again = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, end: '2026-12-03'});
   assert.equal(again.state.stopped.count, 2, 'the source still refuses');
   // Eight stops in a row: stopped for good.
   const s = readState(dir); s.stopped.count = 8; writeState(dir, s);
   t += 1000 * 3600000;
-  const stuck = await backfill({dir, search: quick(src.fetcher), now, end: '2026-12-03'});
+  const stuck = await backfill({dir, sleep: async () => {}, search: quick(src.fetcher), now, end: '2026-12-03'});
   assert.equal(stuck.waiting, true);
   assert.match(stuck.stopped, /after 8 stops in a row/);
 });
