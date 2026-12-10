@@ -17,12 +17,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node tools/xnotam-probe.mjs probe-result.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node tools/xnotam-paging-probe.mjs probe-result.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Commit the result to this probe branch
         run: |
           set -e
           mkdir -p probe && mv probe-result.json probe/xnotam-$(date -u +%Y%m%dT%H%M%SZ).json
           git config user.name "notam-collector"
           git config user.email "notam-collector@users.noreply.github.com"
-          git add probe && git commit -q -m "[result] xNotam probe"
+          git add probe && git commit -q -m "[result] xNotam paging probe"
           git push -q origin HEAD:probe/xnotam-history
