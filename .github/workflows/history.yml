@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: '17 1-23/3 * * *'
   workflow_dispatch:
+    inputs:
+      retry:
+        description: 'Read now, even within the wait after a stop (started by hand after a fix)'
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: write
@@ -55,7 +60,9 @@ jobs:
           echo "HISTORY_DIR=$dir" >> "$GITHUB_ENV"
       - name: Read past days
         id: read
-        run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+        env:
+          RETRY: ${{ inputs.retry && 'true' || 'false' }}
+        run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --retry "$RETRY" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
       # Day files may only be added; only the state and the README may change.
       - name: Stage, and stop unless every other change is a new day file
         id: stage

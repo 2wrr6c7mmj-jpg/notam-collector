@@ -45,7 +45,10 @@ export function searchBody({day, codes, page = 1, inorout = 'I'}) {
     sch_from_date: day, sch_from_time: '0000', sch_to_date: nextDay(day), sch_to_time: '0000',
     sch_series: '', sch_notam_no: '', sch_qcode: '', sch_full_text: '', sch_select: '',
     sch_elevation_min: '', sch_elevation_max: '',
-    ibsheetPageNo: String(page), ibsheetRowPerPage: String(ROWS_PER_PAGE),
+    // The page's grid (IBSheet, DoSearchPaging) sends the page as `ibpage`;
+    // the source ignores ibsheetPageNo and answers 100 rows a page whatever
+    // the size asked (checked 2026-12-10).
+    ibsheetPageNo: String(page), ibsheetRowPerPage: String(ROWS_PER_PAGE), ibpage: String(page),
   });
 }
 

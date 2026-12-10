@@ -6,7 +6,9 @@
 // source refuses or keeps failing; then the workflow commits what was read.
 //
 //   node history/backfill.mjs --dir <history checkout> [--minutes 40]
-//     [--end 2026-12-03] [--summary <file>] [--output <file>]
+//     [--end 2026-12-03] [--retry true] [--summary <file>] [--output <file>]
+// --retry true: read now even within the wait after a stop (not after
+// MAX_STOPS stops in a row).
 import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -22,6 +24,17 @@ export const END_DAY = '2026-12-03';
 /** Where the search for the oldest day starts (the source held 2024-06-01 and
  * nothing on 2023-12-01 when checked). */
 export const SEARCH_FROM = '2023-06-01';
+/** The source keeps about 3 years and removes the oldest days while we read
+ * (2026-12-10: 2023-12-12 dropped from 138 to 79 rows in minutes). Days
+ * closer than FRONT_MARGIN_DAYS to that front are skipped, not read in part. */
+export const RETENTION_YEARS = 3;
+export const FRONT_MARGIN_DAYS = 4;
+export function frontDay(nowMs) {
+  const d = new Date(nowMs);
+  d.setUTCFullYear(d.getUTCFullYear() - RETENTION_YEARS);
+  return addDays(d.toISOString().slice(0, 10), FRONT_MARGIN_DAYS);
+}
+
 /** The location whose day count finds the oldest day: it has NOTAMs every day.
  * A day where its group has none is taken as a fault, not as an empty day. */
 export const PROBE_CODE = 'RJJJ';
@@ -46,7 +59,7 @@ export class Final extends Error {}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+function addDays(day, n) { return new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
 
 export function readState(dir) {
   const file = path.join(dir, STATE_PATH);
@@ -159,7 +172,7 @@ export async function oldestDay(search, {from = SEARCH_FROM, end = END_DAY} = {}
  * for the source's failures: they end the run with `stopped` set, so the days
  * read so far are kept. A run within the wait after a stop does nothing.
  */
-export async function backfill({dir, search = client(), now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
+export async function backfill({dir, search = client(), retry = false, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
   const started = now();
   const groups = groupsOf(codes);
   const probeGroup = groups.findIndex((g) => g.includes(PROBE_CODE));
@@ -171,7 +184,7 @@ export async function backfill({dir, search = client(), now = Date.now, sleep = 
   if (state.done) return {...out, state};
   if (state.codes.join(',') !== codes.join(',')) throw new Error('The location list changed since the backfill began; see the README before going on.');
   const wait = waitAfterStop(state.stopped);
-  if (state.stopped && started - Date.parse(state.stopped.at) < wait - SLACK_MS) {
+  if (state.stopped && !(retry && wait !== Infinity) && started - Date.parse(state.stopped.at) < wait - SLACK_MS) {
     out.waiting = true;
     out.stopped = wait === Infinity ? `stopped after ${state.stopped.count} stops in a row: ${state.stopped.reason}` : null;
     return {...out, state};
@@ -190,6 +203,15 @@ export async function backfill({dir, search = client(), now = Date.now, sleep = 
     }
     while (state.next <= end) {
       if (now() - started > budgetMs) { out.more = true; break; }
+      const front = frontDay(now());
+      if (state.next < front) {
+        // Too close to the days the source is removing: skip them, once, on record.
+        (state.skipped ||= []).push({from: state.next, to: addDays(front, -1), at: new Date(now()).toISOString(), reason: `within ${FRONT_MARGIN_DAYS} days of the source's ${RETENTION_YEARS}-year retention`});
+        state.next = front;
+        state.edge = [];
+        writeState(dir, state);
+        if (state.next > end) break;
+      }
       const day = state.next, all = [], totals = [];
       for (const [i, g] of groups.entries()) {
         let {total, rows} = await readGroup(search, day, g);
@@ -240,7 +262,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const end = a.end || END_DAY;
   if (!DAY.test(end)) throw new Error(`Bad --end ${end}`);
   const search = client();
-  const r = await backfill({dir: a.dir, search, end, budgetMs: Number(a.minutes || 40) * 60000});
+  const r = await backfill({dir: a.dir, search, end, retry: a.retry === 'true', budgetMs: Number(a.minutes || 40) * 60000});
   const s = r.state;
   const lines = [
     r.waiting ? `Past NOTAMs: waiting after the last stop (${s.stopped?.at}).` : `Past NOTAMs: ${r.days} days, ${r.rows} rows read in ${search.requests} requests.`,
