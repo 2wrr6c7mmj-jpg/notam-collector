@@ -45,7 +45,7 @@ async function search(label, p) {
     sch_to_date: p.to.slice(0, 10), sch_to_time: p.to.slice(11, 13) + p.to.slice(14, 16),
     sch_series: '', sch_notam_no: '', sch_qcode: '', sch_full_text: '', sch_select: '',
     sch_elevation_min: '', sch_elevation_max: '',
-    ibsheetPageNo: '1', ibsheetRowPerPage: '100',
+    ibsheetPageNo: '1', ibsheetRowPerPage: p.rows || '100',
   });
   const rec = {label, params: p};
   try {
@@ -101,17 +101,14 @@ if (result.allowed) {
     result.page = {status: pg.status, location: pg.location, bytes: pg.text.length, notes};
   } catch (e) { result.page = {error: String(e).slice(0, 300)}; }
 
+  const ALL = 'RJJJ,RJSM,RJCJ,RJTY,RJTA,RJOI,RODN,ROTM,ROAH,RJAH,RJST,RJTJ,RJNG,RJNK,RJNH,RJFY,RJFN,RJFZ,RJFA,RJOH,RJNA,ZYSH,ZBPE,ZSHA,ZGZU,ZPKM,ZHWH,ZLHW,ZWUQ,ZJSA,RCAA,RCPO,RCMQ,RCKU,RCSQ,RCNN,RCDC,RCSS,RCQS,RCYU,RCAY,RCQC,RKRR,RKSO,RKJK,RKSG,RKTI,RKTU,RKSW,RKTP,RKTY,RKSM,RKPE,RKTE,RKTN,RKNN,ZKKP,ZKPY,ZKWS,RPHI,RPLC,RPLB,RPVP,RPVM,RPLS,RPMZ,RPML,RPMD,RPUT,RPUY,RPVI,RPMC,UHHH,UHMM,UEEE,UIII,UHWW,UHSS,UHPP,UHMA';
   const plan = [
-    ['I RJJJ 2026-12-01 day', {inorout: 'I', airport: 'RJJJ', from: '2026-12-01T00:00', to: '2026-12-02T00:00'}],
-    ['I RJJJ 2025-12-01 day', {inorout: 'I', airport: 'RJJJ', from: '2025-12-01T00:00', to: '2025-12-02T00:00'}],
-    ['I RJJJ 2024-12-01 day', {inorout: 'I', airport: 'RJJJ', from: '2024-12-01T00:00', to: '2024-12-02T00:00'}],
-    ['I RJJJ 2023-12-01 day', {inorout: 'I', airport: 'RJJJ', from: '2023-12-01T00:00', to: '2023-12-02T00:00'}],
-    ['I RJJJ 2021-12-01 day', {inorout: 'I', airport: 'RJJJ', from: '2021-12-01T00:00', to: '2021-12-02T00:00'}],
-    ['I many 2025-06-01 day', {inorout: 'I', airport: 'RCAA,ZKKP,ZBPE,ZSHA,ZGZU,UHHH,RPHI,RJTT,ZJSA', from: '2025-06-01T00:00', to: '2025-06-02T00:00'}],
-    ['I FIR ZSHA 2025-06-01 day', {inorout: 'I', fir: 'ZSHA', from: '2025-06-01T00:00', to: '2025-06-02T00:00'}],
-    ['I RJJJ 2025-01 month', {inorout: 'I', airport: 'RJJJ', from: '2025-01-01T00:00', to: '2025-02-01T00:00'}],
-    ['I all-airports 2025-06-01 6h', {inorout: 'I', from: '2025-06-01T00:00', to: '2025-06-01T06:00'}],
-    ['D RKRR 2024-12-01 day', {inorout: 'D', airport: 'RKRR', from: '2024-12-01T00:00', to: '2024-12-02T00:00'}],
+    ['I RJJJ 2024-06-01 day', {inorout: 'I', airport: 'RJJJ', from: '2024-06-01T00:00', to: '2024-06-02T00:00'}],
+    ['I RJJJ 2024-09-01 day', {inorout: 'I', airport: 'RJJJ', from: '2024-09-01T00:00', to: '2024-09-02T00:00'}],
+    ['I RJJJ 2024-11-01 day', {inorout: 'I', airport: 'RJJJ', from: '2024-11-01T00:00', to: '2024-11-02T00:00'}],
+    ['I RJJJ 2024-11-20 day', {inorout: 'I', airport: 'RJJJ', from: '2024-11-20T00:00', to: '2024-11-21T00:00'}],
+    ['I RKRR,RKSO 2025-06-01 day', {inorout: 'I', airport: 'RKRR,RKSO', from: '2025-06-01T00:00', to: '2025-06-02T00:00'}],
+    ['I ALL80 2025-06-01 day x1000', {inorout: 'I', airport: ALL, from: '2025-06-01T00:00', to: '2025-06-02T00:00', rows: '1000'}],
   ];
   for (const [label, p] of plan) {
     await sleep(10000);
