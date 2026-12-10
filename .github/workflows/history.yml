@@ -5,8 +5,10 @@ run-name: history-${{ github.event_name }}
 # (history/xnotam.mjs; README "Past NOTAMs"). Each run reads days oldest first
 # for 40 minutes, one request every 5 seconds, commits the day files to the
 # history branch (append only), and starts the next run while days remain.
-# The schedule restarts the chain when it breaks or after the source refused.
-# Once the end day is read, runs find nothing to do.
+# The schedule restarts the chain when it breaks. After a stop (the source
+# refused or kept failing) runs wait 3 h, doubling to 24 h (24 h after a
+# refusal), and after 8 stops in a row stay stopped (README). Once the end day
+# is read, runs find nothing to do; the schedule can then be removed.
 # Stop: set the repository variable NOTAM_HISTORY to "off" (README).
 on:
   schedule:
@@ -56,6 +58,7 @@ jobs:
         run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
       # Day files may only be added; only the state and the README may change.
       - name: Stage, and stop unless every other change is a new day file
+        id: stage
         if: ${{ !cancelled() && steps.read.outcome != 'skipped' }}
         run: |
           set -e
@@ -79,8 +82,9 @@ jobs:
             echo "$bad"
             exit 1
           fi
+      # Only after the check above passed: a refused change is staged already.
       - name: Commit and push (append only)
-        if: ${{ !cancelled() && steps.read.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

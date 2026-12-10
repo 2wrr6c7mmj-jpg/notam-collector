@@ -99,6 +99,12 @@ export function dayRows(day, rows) {
   return [...bySeq.values()].sort((a, b) => (BigInt(a.SEQ) < BigInt(b.SEQ) ? -1 : BigInt(a.SEQ) > BigInt(b.SEQ) ? 1 : 0));
 }
 
+/** The rows issued at the next day's 00:00 (left out of this day). */
+export function edgeRows(day, rows) {
+  const edge = `${nextDay(day)}T00:00:00Z`;
+  return rows.filter((r) => issueIso(r.ISSUE_TIME) === edge);
+}
+
 export const dayPath = (day) => `v1/aviation/${day.slice(0, 4)}/${day.slice(5, 7)}/${day.slice(8, 10)}.ndjson.gz`;
 export const packDay = (rows) => gzipSync(Buffer.from(rows.map((r) => JSON.stringify(r) + '\n').join(''), 'utf8'), {level: 9});
 export const unpackDay = (buf) => gunzipSync(buf).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -109,7 +115,8 @@ export function nextDay(day) {
 }
 
 /** robots.txt allows `path` for a crawler named `agent` (groups for "*" or
- * the agent; the longest matching rule wins; Allow wins a tie). */
+ * the agent; `*` and a closing `$` in rules; the longest matching rule wins;
+ * Allow wins a tie). Matching ignores case, which errs toward disallowing. */
 export function robotsAllows(text, path, agent = USER_AGENT) {
   const groups = [];
   let cur = null, inRules = false;
@@ -126,12 +133,18 @@ export function robotsAllows(text, path, agent = USER_AGENT) {
       cur.rules.push({allow: key === 'allow', path: val});
     }
   }
+  const matches = (rule) => {
+    const anchored = rule.endsWith('$');
+    const body = anchored ? rule.slice(0, -1) : rule;
+    const re = new RegExp('^' + body.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (anchored ? '$' : ''), 'i');
+    return re.test(path);
+  };
   const mine = groups.filter((g) => g.agents.some((a) => a !== '*' && agent.toLowerCase().includes(a)));
   const apply = mine.length ? mine : groups.filter((g) => g.agents.includes('*'));
   let best = null;
   for (const g of apply)
     for (const r of g.rules) {
-      if (!r.path || !path.toLowerCase().startsWith(r.path.toLowerCase())) continue;
+      if (!r.path || !matches(r.path)) continue;
       if (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow)) best = r;
     }
   return !best || best.allow;

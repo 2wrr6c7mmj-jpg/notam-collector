@@ -5,14 +5,14 @@
 // v1/state.json until its time budget is spent, the end day is done, or the
 // source refuses or keeps failing; then the workflow commits what was read.
 //
-//   node history/backfill.mjs --dir <history checkout> [--minutes 45]
+//   node history/backfill.mjs --dir <history checkout> [--minutes 40]
 //     [--end 2026-12-03] [--summary <file>] [--output <file>]
 import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {
   BASE, SEARCH_URL, USER_AGENT, ROWS_PER_PAGE, MAX_PAGES, collectorCodes, groupsOf, searchBody, searchHeaders,
-  parsePage, dayRows, dayPath, packDay, nextDay, robotsAllows,
+  parsePage, dayRows, edgeRows, dayPath, packDay, nextDay, robotsAllows,
 } from './xnotam.mjs';
 
 export const GAP_MS = 5000;
@@ -22,12 +22,21 @@ export const END_DAY = '2026-12-03';
 /** Where the search for the oldest day starts (the source held 2024-06-01 and
  * nothing on 2023-12-01 when checked). */
 export const SEARCH_FROM = '2023-06-01';
-/** The location whose day count finds the oldest day: it has NOTAMs every day. */
+/** The location whose day count finds the oldest day: it has NOTAMs every day.
+ * A day where its group has none is taken as a fault, not as an empty day. */
 export const PROBE_CODE = 'RJJJ';
 export const STATE_PATH = 'v1/state.json';
+/** After a stop, runs wait before trying again: 3 h, doubling with each stop
+ * in a row up to 24 h; at least 24 h after a refusal. After MAX_STOPS stops
+ * in a row the backfill stays stopped until `state.stops` is reset by hand. */
+export const BACKOFF_MS = 3 * 3600000;
+export const MAX_BACKOFF_MS = 24 * 3600000;
+export const MAX_STOPS = 8;
 
-/** The source said no (or answered in a way that must not be retried). */
+/** The source said no (401, 403, 429, a redirect): not retried, and runs wait a day. */
 export class Refused extends Error {}
+/** An answer that a retry would not change (another 4xx): not retried. */
+export class Final extends Error {}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
@@ -47,9 +56,18 @@ export function writeState(dir, state) {
   writeFileSync(file, JSON.stringify(state, null, 1) + '\n');
 }
 
+/** How long runs wait after the last stop, or Infinity once stopped for good. */
+export function waitAfterStop(stopped) {
+  if (!stopped) return 0;
+  if ((stopped.count || 0) >= MAX_STOPS) return Infinity;
+  const backoff = Math.min(MAX_BACKOFF_MS, BACKOFF_MS * 2 ** Math.max(0, (stopped.count || 1) - 1));
+  return stopped.refused ? Math.max(MAX_BACKOFF_MS, backoff) : backoff;
+}
+
 /** A client for the search: one request at a time, at least `gap` apart, with
  * retries for network errors, 5xx and unreadable bodies; 401, 403 and 429
- * (and redirects, which would lead to a login or an error page) stop it. */
+ * (and redirects, which would lead to a login or an error page) stop it, and
+ * other 4xx are not retried. */
 export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, gap = GAP_MS, waits = RETRY_WAITS_MS} = {}) {
   let last = -Infinity, requests = 0;
   async function pace() {
@@ -63,12 +81,17 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
     for (let i = 0; i <= waits.length; i++) {
       if (i) await sleep(waits[i - 1]);
       try { return await fn(); } catch (e) {
-        if (e instanceof Refused) throw e;
+        if (e instanceof Refused || e instanceof Final) throw e;
         error = e;
       }
     }
     throw error;
   }
+  const check = (r, what) => {
+    if ([401, 403, 429].includes(r.status) || (r.status >= 300 && r.status < 400)) throw new Refused(`${what} answered ${r.status}`);
+    if (r.status >= 400 && r.status < 500) throw new Final(`${what} answered ${r.status}`);
+    if (r.status !== 200) throw new Error(`${what} answered ${r.status}`);
+  };
   return {
     get requests() { return requests; },
     async robots() {
@@ -76,7 +99,7 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
         await pace();
         const r = await fetcher(`${BASE}/robots.txt`, {headers: {'user-agent': USER_AGENT}, redirect: 'manual', signal: AbortSignal.timeout(30000)});
         if (r.status === 404) return '';
-        if (r.status !== 200) throw new Error(`robots.txt ${r.status}`);
+        check(r, 'robots.txt');
         return r.text();
       });
     },
@@ -84,8 +107,7 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
       return attempt(async () => {
         await pace();
         const r = await fetcher(SEARCH_URL, {method: 'POST', headers: searchHeaders, body: searchBody({day, codes, page}).toString(), redirect: 'manual', signal: AbortSignal.timeout(60000)});
-        if ([401, 403, 429].includes(r.status) || (r.status >= 300 && r.status < 400)) throw new Refused(`search answered ${r.status}`);
-        if (r.status !== 200) throw new Error(`search answered ${r.status}`);
+        check(r, 'search');
         return parsePage(await r.text());
       });
     },
@@ -93,7 +115,8 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
 }
 
 /** Every row of one day for one group of locations, checked against the
- * source's own count: the distinct SEQs read must equal `Total`. */
+ * source's own count: the distinct SEQs read must equal `Total`. A page that
+ * adds no new row ends the paging (a source that ignores the page number). */
 export async function readGroup(search, day, codes) {
   const seen = new Map();
   let total = null;
@@ -101,9 +124,10 @@ export async function readGroup(search, day, codes) {
     const got = await search.page({day, codes, page});
     if (total === null) total = got.total;
     else if (got.total !== total) throw new Error(`${day} ${codes[0]}…: Total changed from ${total} to ${got.total} while paging`);
+    const before = seen.size;
     for (const r of got.rows) seen.set(r.SEQ, r);
-    if (seen.size >= total) break;
-    if (got.rows.length < ROWS_PER_PAGE) break;
+    if (seen.size >= total || got.rows.length < ROWS_PER_PAGE) break;
+    if (seen.size === before) break;
   }
   if (seen.size !== total) throw new Error(`${day} ${codes[0]}…: read ${seen.size} distinct rows of Total ${total}`);
   return {total, rows: [...seen.values()]};
@@ -124,42 +148,59 @@ export async function oldestDay(search, {from = SEARCH_FROM, end = END_DAY} = {}
 }
 
 /**
- * One run. Returns {days, rows, more, stopped, state}. Never throws for the
- * source's failures: they end the run with `stopped` set, so the days read so
- * far are kept.
+ * One run. Returns {days, rows, more, stopped, waiting, state}. Never throws
+ * for the source's failures: they end the run with `stopped` set, so the days
+ * read so far are kept. A run within the wait after a stop does nothing.
  */
-export async function backfill({dir, search = client(), now = Date.now, budgetMs = 45 * 60000, end = END_DAY, codes = collectorCodes()}) {
+export async function backfill({dir, search = client(), now = Date.now, budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
   const started = now();
   const groups = groupsOf(codes);
+  const probeGroup = groups.findIndex((g) => g.includes(PROBE_CODE));
   let state = readState(dir) ?? {
     source: `${SEARCH_URL} (international NOTAMs, by issue time)`,
-    codes, end, firstDay: null, next: null, done: false, days: {},
+    codes, end, firstDay: null, next: null, edge: [], done: false, days: {}, stopped: null,
   };
-  if (state.done) return {days: 0, rows: 0, more: false, stopped: null, state};
+  const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false};
+  if (state.done) return {...out, state};
   if (state.codes.join(',') !== codes.join(',')) throw new Error('The location list changed since the backfill began; see the README before going on.');
-  const out = {days: 0, rows: 0, more: false, stopped: null};
-  const stop = (reason) => { out.stopped = reason; state.stopped = {at: new Date(now()).toISOString(), reason}; };
+  const wait = waitAfterStop(state.stopped);
+  if (state.stopped && started - Date.parse(state.stopped.at) < wait) {
+    out.waiting = true;
+    out.stopped = wait === Infinity ? `stopped after ${state.stopped.count} stops in a row: ${state.stopped.reason}` : null;
+    return {...out, state};
+  }
+  const stop = (reason, refused) => {
+    out.stopped = reason;
+    state.stopped = {at: new Date(now()).toISOString(), reason, refused, count: (state.stopped?.count || 0) + 1};
+  };
   try {
     const robots = await search.robots();
-    if (!robotsAllows(robots, '/xNotam/searchAllNotam.do')) { stop('robots.txt now disallows the search'); writeState(dir, state); return {...out, state}; }
+    if (!robotsAllows(robots, '/xNotam/searchAllNotam.do')) throw new Refused('robots.txt now disallows the search');
     if (!state.firstDay) {
       state.firstDay = await oldestDay(search, {end});
       state.next = state.firstDay;
+      state.edge = [];
     }
     while (state.next <= end) {
       if (now() - started > budgetMs) { out.more = true; break; }
       const day = state.next, all = [], totals = [];
-      for (const g of groups) {
+      for (const [i, g] of groups.entries()) {
         const {total, rows} = await readGroup(search, day, g);
+        if (i === probeGroup && total === 0) throw new Error(`${day}: no NOTAMs at all for the group with ${PROBE_CODE}; not writing an empty day`);
         totals.push(total);
         all.push(...rows);
       }
+      // Rows left out of the day before (issued at this day's 00:00) must be here.
+      const seqs = new Set(all.map((r) => r.SEQ));
+      const lost = (state.edge || []).filter((s) => !seqs.has(s));
+      if (lost.length) throw new Error(`${day}: rows issued at 00:00 and left out of the day before are missing (${lost.slice(0, 3).join(', ')})`);
       const rows = dayRows(day, all);
       const file = path.join(dir, dayPath(day));
       if (existsSync(file)) throw new Error(`${dayPath(day)} already exists`);
       mkdirSync(path.dirname(file), {recursive: true});
       writeFileSync(file, packDay(rows));
       state.days[day] = {rows: rows.length, totals};
+      state.edge = edgeRows(day, all).map((r) => r.SEQ);
       state.next = nextDay(day);
       state.stopped = null;
       state.updatedAt = new Date(now()).toISOString();
@@ -168,8 +209,11 @@ export async function backfill({dir, search = client(), now = Date.now, budgetMs
     }
     if (state.next > end) { state.done = true; out.more = false; }
   } catch (e) {
-    stop(e instanceof Refused ? `refused: ${e.message}` : `failed: ${e.message}`);
-    out.more = false;
+    const refused = e instanceof Refused;
+    stop(`${refused ? 'refused' : 'failed'}: ${e.message}`, refused);
+    // A run that read days and then failed (not refused) hands over once more;
+    // the next run that reads nothing waits for the schedule.
+    out.more = !refused && out.days > 0;
   }
   writeState(dir, state);
   return {...out, state};
@@ -187,10 +231,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const end = a.end || END_DAY;
   if (!DAY.test(end)) throw new Error(`Bad --end ${end}`);
   const search = client();
-  const r = await backfill({dir: a.dir, search, end, budgetMs: Number(a.minutes || 45) * 60000});
+  const r = await backfill({dir: a.dir, search, end, budgetMs: Number(a.minutes || 40) * 60000});
   const s = r.state;
   const lines = [
-    `Past NOTAMs: ${r.days} days, ${r.rows} rows read in ${search.requests} requests.`,
+    r.waiting ? `Past NOTAMs: waiting after the last stop (${s.stopped?.at}).` : `Past NOTAMs: ${r.days} days, ${r.rows} rows read in ${search.requests} requests.`,
     `Oldest day ${s.firstDay ?? '-'}, next ${s.next ?? '-'}, end ${s.end}${s.done ? ' (done)' : ''}.`,
     ...(r.stopped ? [`Stopped: ${r.stopped}`] : []),
   ];
