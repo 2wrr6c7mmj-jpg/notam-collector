@@ -1,0 +1,181 @@
+// The past-NOTAM backfill (history/), against a fake of the Korean AIM search.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {
+  collectorCodes, groupsOf, searchBody, parsePage, row, issueIso, dayRows, dayPath, packDay, unpackDay, nextDay, robotsAllows,
+} from '../history/xnotam.mjs';
+import {client, readGroup, oldestDay, backfill, readState, Refused} from '../history/backfill.mjs';
+
+const tmp = () => mkdtempSync(path.join(tmpdir(), 'hist-'));
+const yymmdd = (day) => day.slice(2, 4) + day.slice(5, 7) + day.slice(8, 10);
+
+/** A fake source: `perDay(day, code)` rows per location per day (0 before `oldest`). */
+function source({oldest = '2024-06-03', perDay = () => 3, robots = 'User-agent: Googlebot\nDisallow: /xNotam/searchALLNotam.do\n', refuseAfter = Infinity, edgeRow = false} = {}) {
+  let seq = 1000, calls = 0;
+  const made = new Map();
+  const rowsFor = (day, code) => {
+    const key = `${day}|${code}`;
+    if (!made.has(key)) {
+      const n = day < oldest ? 0 : perDay(day, code);
+      const rows = [];
+      for (let i = 0; i < n; i++) {
+        const hh = String(i % 24).padStart(2, '0');
+        rows.push({SEQ: String(seq++), AIS_TYPE: 'X', SERIES: 'A', NOTAM_NO: `A${i}/24`, LOCATION: code, FIR: code, QCODE: 'QWRLW', ISSUE_TIME: `${yymmdd(day)}${hh}00`, EFFECTIVESTART: `${yymmdd(day)}${hh}00`, EFFECTIVEEND: 'PERM', ECODE: 'TEXT', FULL_TEXT: `(A${i}/24 NOTAMN\nA)${code} E)TEXT ${i})`, QCODE_MEAN: 'x'});
+      }
+      if (edgeRow && n) rows.push({...rows[0], SEQ: String(seq++), ISSUE_TIME: `${yymmdd(nextDay(day))}0000`});
+      made.set(key, rows);
+    }
+    return made.get(key);
+  };
+  const fetcher = async (url, init = {}) => {
+    calls++;
+    if (url.endsWith('/robots.txt')) return new Response(robots, {status: 200});
+    if (calls > refuseAfter) return new Response('no', {status: 403});
+    const p = new URLSearchParams(init.body);
+    const codes = p.get('sch_airport').split(',');
+    if (codes.length > 20) return new Response('{"error":"TOO_MANY_AIRPORTS"}', {status: 400});
+    const day = p.get('sch_from_date');
+    assert.equal(p.get('sch_to_date'), nextDay(day));
+    const all = codes.flatMap((c) => rowsFor(day, c)).sort((a, b) => Number(b.SEQ) - Number(a.SEQ));
+    const page = Number(p.get('ibsheetPageNo')), size = Number(p.get('ibsheetRowPerPage'));
+    return new Response(JSON.stringify({Total: all.length, DATA: all.slice((page - 1) * size, page * size)}), {status: 200});
+  };
+  return {fetcher, get calls() { return calls; }, rowsFor};
+}
+const quick = (fetcher) => client({fetcher, sleep: async () => {}, gap: 0, waits: [0, 0]});
+
+test('the collector locations: 80 codes in groups of at most 20', () => {
+  const codes = collectorCodes();
+  assert.equal(codes.length, 80);
+  assert.equal(codes[0], 'RJJJ');
+  assert.ok(codes.includes('UHMA') && codes.includes('ZKKP'));
+  assert.deepEqual(groupsOf(codes).map((g) => g.length), [20, 20, 20, 20]);
+});
+
+test('the search form: one day from 00:00 to the next 00:00, page and size', () => {
+  const b = searchBody({day: '2024-12-31', codes: ['RJJJ', 'RKRR'], page: 3});
+  assert.equal(b.get('sch_from_date'), '2024-12-31');
+  assert.equal(b.get('sch_to_date'), '2025-01-01');
+  assert.equal(b.get('sch_from_time') + b.get('sch_to_time'), '00000000');
+  assert.equal(b.get('sch_airport'), 'RJJJ,RKRR');
+  assert.equal(b.get('sch_inorout'), 'I');
+  assert.equal(b.get('ibsheetPageNo'), '3');
+  assert.throws(() => searchBody({day: '2024-12-31', codes: Array(21).fill('RJJJ')}));
+  assert.throws(() => searchBody({day: '24-12-31', codes: ['RJJJ']}));
+});
+
+test('pages and rows: only the listed fields, as strings; no text is refused', () => {
+  const {total, rows} = parsePage(JSON.stringify({Total: 1, DATA: [{SEQ: 5, FULL_TEXT: 'x', QCODE_MEAN: 'dropped', EFFECTIVEEND: null}]}));
+  assert.equal(total, 1);
+  assert.deepEqual(Object.keys(rows[0]).length, 12);
+  assert.equal(rows[0].SEQ, '5');
+  assert.equal(rows[0].EFFECTIVEEND, '');
+  assert.equal(rows[0].QCODE_MEAN, undefined);
+  assert.throws(() => parsePage('<html>'), /not JSON/);
+  assert.throws(() => parsePage('{"DATA":[]}'), /unexpected shape/);
+  assert.throws(() => row({SEQ: '1', FULL_TEXT: ' '}), /without text/);
+  assert.equal(issueIso('2406012325'), '2024-06-01T23:25:00Z');
+});
+
+test('a day: deduplicated, sorted by SEQ, the next 00:00 left out, other days refused', () => {
+  const r = (SEQ, t) => ({SEQ, ISSUE_TIME: t, FULL_TEXT: 'x'});
+  const rows = dayRows('2024-06-01', [r('10', '2406012359'), r('9', '2406010000'), r('10', '2406012359'), r('11', '2406020000')]);
+  assert.deepEqual(rows.map((x) => x.SEQ), ['9', '10']);
+  assert.throws(() => dayRows('2024-06-01', [r('1', '2405312359')]), /not on 2024-06-01/);
+  assert.equal(dayPath('2024-06-01'), 'v1/aviation/2024/06/01.ndjson.gz');
+  assert.deepEqual(unpackDay(packDay(rows)), rows);
+  assert.equal(nextDay('2024-02-28'), '2024-02-29');
+});
+
+test('robots.txt: a Googlebot-only rule does not apply; a rule for all does', () => {
+  const g = 'User-agent: Googlebot\nDisallow: /xNotam/searchALLNotam.do\n';
+  assert.equal(robotsAllows(g, '/xNotam/searchAllNotam.do'), true);
+  assert.equal(robotsAllows('User-agent: *\nDisallow: /xNotam/\n', '/xNotam/searchAllNotam.do'), false);
+  assert.equal(robotsAllows('User-agent: *\nDisallow: /xNotam/\nAllow: /xNotam/searchAllNotam.do\n', '/xNotam/searchAllNotam.do'), true);
+  assert.equal(robotsAllows('User-agent: notam-archive\nDisallow: /\n\nUser-agent: *\nAllow: /\n', '/x'), false);
+  assert.equal(robotsAllows('', '/x'), true);
+});
+
+test('a group across pages is complete only when its rows match Total', async () => {
+  const src = source({perDay: () => 130});
+  const got = await readGroup(quick(src.fetcher), '2024-06-05', ['RJJJ', 'RJTY']);
+  assert.equal(got.total, 260);
+  assert.equal(got.rows.length, 260);
+  // A source whose pages repeat rows never reaches Total: refused.
+  const repeat = async () => new Response(JSON.stringify({Total: 150, DATA: Array.from({length: 100}, (_, i) => ({SEQ: String(i), FULL_TEXT: 'x', ISSUE_TIME: '2406050000'}))}));
+  await assert.rejects(readGroup(quick(repeat), '2024-06-05', ['RJJJ']), /read 100 distinct rows of Total 150/);
+});
+
+test('the oldest day is found by halving', async () => {
+  const src = source({oldest: '2024-05-17'});
+  assert.equal(await oldestDay(quick(src.fetcher), {from: '2023-06-01', end: '2026-12-03'}), '2024-05-17');
+  assert.ok(src.calls < 20, `${src.calls} requests`);
+  const all = source({oldest: '2020-01-01'});
+  assert.equal(await oldestDay(quick(all.fetcher), {from: '2023-06-01', end: '2026-12-03'}), '2023-06-01');
+});
+
+test('a backfill run: oldest first, a file and a state row per day, then done', async () => {
+  const dir = tmp(), src = source({oldest: '2026-11-29', edgeRow: true});
+  const codes = collectorCodes();
+  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03', codes});
+  assert.equal(r.stopped, null);
+  assert.equal(r.state.firstDay, '2026-11-29');
+  assert.equal(r.days, 5);
+  assert.equal(r.state.done, true);
+  assert.equal(r.more, false);
+  const rows = unpackDay(readFileSync(path.join(dir, dayPath('2026-11-29'))));
+  assert.equal(rows.length, 80 * 3, 'the row issued at the next 00:00 is not in this day');
+  assert.deepEqual(r.state.days['2026-11-29'], {rows: 240, totals: [80, 80, 80, 80]});
+  assert.ok(!existsSync(path.join(dir, dayPath('2026-11-28'))));
+  // A done backfill reads nothing more.
+  const before = src.calls;
+  const again = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03', codes});
+  assert.equal(again.days, 0);
+  assert.equal(src.calls, before);
+});
+
+test('a run stops at its time budget and the next run goes on from the state', async () => {
+  const dir = tmp(), src = source({oldest: '2026-11-25'});
+  let t = 0;
+  const now = () => (t += 1000);
+  const first = await backfill({dir, search: quick(src.fetcher), now, budgetMs: 15000, end: '2026-12-03'});
+  assert.equal(first.more, true);
+  assert.ok(first.days >= 1 && first.days < 9, `${first.days} days`);
+  const second = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03'});
+  assert.equal(first.days + second.days, 9);
+  assert.equal(readState(dir).done, true);
+});
+
+test('a refusal stops the run and keeps the days already read', async () => {
+  const dir = tmp(), src = source({oldest: '2026-11-25', refuseAfter: 30});
+  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03'});
+  assert.match(r.stopped, /refused: search answered 403/);
+  assert.equal(r.more, false);
+  const s = readState(dir);
+  assert.ok(s.next > '2026-11-25' || s.next === s.firstDay);
+  for (const day of Object.keys(s.days)) assert.ok(existsSync(path.join(dir, dayPath(day))));
+  assert.match(s.stopped.reason, /403/);
+});
+
+test('robots.txt that disallows the search stops before any search', async () => {
+  const dir = tmp(), src = source({robots: 'User-agent: *\nDisallow: /xNotam/\n'});
+  const r = await backfill({dir, search: quick(src.fetcher), end: '2026-12-03'});
+  assert.match(r.stopped, /robots/);
+  assert.equal(src.calls, 1);
+});
+
+test('the client waits between requests and retries a failure, not a refusal', async () => {
+  const waits = [];
+  let t = 0, n = 0;
+  const flaky = async () => (++n < 3 ? new Response('busy', {status: 503}) : new Response('{"Total":0,"DATA":[]}'));
+  const c = client({fetcher: flaky, sleep: async (ms) => { waits.push(ms); t += ms; }, now: () => t, gap: 5000, waits: [30000, 120000]});
+  assert.equal((await c.page({day: '2024-06-01', codes: ['RJJJ'], page: 1})).total, 0);
+  assert.deepEqual(waits, [30000, 120000], "a retry wait longer than the gap needs no extra gap");
+  const refuse = client({fetcher: async () => new Response('', {status: 429}), sleep: async () => {}, gap: 0, waits: [0, 0]});
+  await assert.rejects(refuse.page({day: '2024-06-01', codes: ['RJJJ'], page: 1}), Refused);
+  const moved = client({fetcher: async () => new Response('', {status: 302, headers: {location: '/login'}}), sleep: async () => {}, gap: 0, waits: [0]});
+  await assert.rejects(moved.page({day: '2024-06-01', codes: ['RJJJ'], page: 1}), Refused);
+});

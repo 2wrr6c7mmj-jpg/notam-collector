@@ -129,6 +129,26 @@ node archive/rebuild.mjs --dir ../archive --all --check
 
 `--at` はその時刻に表示されていた時点（その時刻以前で最新の `buildAt`）を選びます。
 
+## 過去の NOTAM（`history` ブランチ）
+
+公開データの記録（上記）が始まった 2026-12-02 より前の航空の NOTAM を、韓国の AIM NOTAM 検索（aim.koca.go.kr の SEARCH(ALL)、国土交通部）から読み、`history` ブランチに日ごとに置きます（`.github/workflows/history.yml`、`history/backfill.mjs`・`history/xnotam.mjs`）。一度きりの取り込みで、終わった後の実行は何もしません。FAA の NMS-API は今有効なものしか返さないので、過去分はここから取ります。
+
+| 項目 | 内容 |
+| --- | --- |
+| 対象 | 収集と同じ 80 地点（`site/lib/locations.ts`）。国際の区分（`sch_inorout=I`）。発行日時（UTC）で1日ずつ、その日の 00:00 から翌日の 00:00 まで。翌日 00:00 ちょうどの発行は翌日の分に入れる |
+| 範囲 | 検索に残っている最も古い日（`RJJJ` の件数で二分探索。2026-12-10 の確かめでは 2024-06-01 にあり、2023-12-01 には無い）から 2026-12-03 まで、古い日から先に読む（古い分から消えていくかもしれないため） |
+| 読み方 | 1回に 20 地点まで（相手の上限）、1ページ 100 行。リクエストは1つずつ 5 秒あけ、名乗りは `notam-archive`。実行の始めに robots.txt を読み、検索が禁じられていれば読まない。地点の組ごとに、重複を除いた行数が相手の `Total` と一致しなければ止まる |
+| 止まるとき | 相手が 401・403・429 や転送で答えたら、その実行は止まり、それまでの日は残して次の定期実行（3時間おき）まで待つ。5xx や通信の失敗は 30 秒・2 分あけて2回までやり直す |
+| 実行 | 1回 40 分読み、コミットしてから次の実行を起動する（`workflow_dispatch`）。定期実行（3時間おき、17分）は鎖が切れたときの予備 |
+| 止めるとき | リポジトリの変数 `NOTAM_HISTORY` を `off` にする（Settings → Secrets and variables → Actions → Variables）。実行中の回は最後まで読んでコミットし、次は起動しない |
+
+| パス | 中身 |
+| --- | --- |
+| `v1/aviation/YYYY/MM/DD.ndjson.gz` | その日（UTC）に発行された NOTAM。gzip、1行に1件、`SEQ` の順。相手の項目（`SEQ`・`AIS_TYPE`・`SERIES`・`NOTAM_NO`・`LOCATION`・`FIR`・`QCODE`・`ISSUE_TIME`・`EFFECTIVESTART`・`EFFECTIVEEND`・`ECODE`・`FULL_TEXT`）を文字列のまま持つ。一度書いたら変えない |
+| `v1/state.json` | 最も古い日（`firstDay`）、次に読む日（`next`）、終わりの日（`end`）、読んだ日ごとの行数と組ごとの `Total`、止まった理由 |
+
+コミットの前に、日のファイルが新しいファイルだけで、ほかに変わったのが `v1/state.json` と `README.md` だけであることを確かめます。`FULL_TEXT` は AFTN の電文（宛先行と `(` … `)` の本文）です。画面に出す形への変換は notam-auto-update の側で行います。地点の一覧が変わったら、続きは読まずに止まります（`state.codes` と照らす）。
+
 ## 公開データの採点（`quality` ブランチ）
 
 1 日 1 回、公開中のスナップショットを採点し、`quality` ブランチに書きます（`.github/workflows/quality.yml`、`quality/run.mjs`）。正解の要らない確かめで、外れは「候補」です。画面には出さず、採点が失敗しても公開は止まりません。
