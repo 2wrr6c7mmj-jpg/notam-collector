@@ -1,0 +1,189 @@
+{
+ "listPaging": {
+  "status": 200,
+  "around": [
+   "\n    <link rel=\"stylesheet\" type=\"text/css\" href=\"/assets/css/aqxx.css\"/>\n    <link rel=\"stylesheet\" type=\"text/css\" href=\"/assets/css/nav_block.css\"/>\n    <script type=\"text/javascript\">\n        var pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pa",
+   "et\" type=\"text/css\" href=\"/assets/css/aqxx.css\"/>\n    <link rel=\"stylesheet\" type=\"text/css\" href=\"/assets/css/nav_block.css\"/>\n    <script type=\"text/javascript\">\n        var pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n   ",
+   "ss/aqxx.css\"/>\n    <link rel=\"stylesheet\" type=\"text/css\" href=\"/assets/css/nav_block.css\"/>\n    <script type=\"text/javascript\">\n        var pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n    </script>\n</head>\n<body>\n    <!--页",
+   "et\" type=\"text/css\" href=\"/assets/css/nav_block.css\"/>\n    <script type=\"text/javascript\">\n        var pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n    </script>\n</head>\n<body>\n    <!--页头header-->\n<div class=\"head_wrap clear",
+   "s/css/nav_block.css\"/>\n    <script type=\"text/javascript\">\n        var pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n    </script>\n</head>\n<body>\n    <!--页头header-->\n<div class=\"head_wrap clear\">\r\n    <a href=\"/\"><img src=\"/a",
+   "pe=\"text/javascript\">\n        var pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n    </script>\n</head>\n<body>\n    <!--页头header-->\n<div class=\"head_wrap clear\">\r\n    <a href=\"/\"><img src=\"/assets/img/com/logo.png\" class=\"head_l",
+   "r pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n    </script>\n</head>\n<body>\n    <!--页头header-->\n<div class=\"head_wrap clear\">\r\n    <a href=\"/\"><img src=\"/assets/img/com/logo.png\" class=\"head_logo\"/></a>\r\n    <div class=\"head",
+   "        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n    </script>\n</head>\n<body>\n    <!--页头header-->\n<div class=\"head_wrap clear\">\r\n    <a href=\"/\"><img src=\"/assets/img/com/logo.png\" class=\"head_logo\"/></a>\r\n    <div class=\"head_option\">\r\n       ",
+   "style=\"width: 26px; margin-top: -4px;\" onclick=\"aria.oldFixedStart()\" clickhide=\"false\"/>\r\n            </li>\r\n        </ul>\r\n            <div class=\"head_search_wrap\">\r\n                <form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">\r\n                    <label for=\"head_search1\">\r\n                        <input type=\"radio\" name=\"head_search\" id=\"head_search1\" value=\"0\" check",
+   "nmsa/HDJL/zcfgjd/index.html\" target=\"_blank\">\r\n                            政策法规解读\r\n                        </a>\r\n                    </li>\r\n                    <li>\r\n                        <a href=\"/page/consultation/form.jhtml\" target=\"_blank\">\r\n                            网上咨询\r\n                        </a>\r\n                    </li>\r\n                    <li>\r\n                        <a href=\"/5",
+   "\r\n            // {keywords: '船员考试'},\r\n            // {keywords: '船员教育'},\r\n            // {keywords: '船员教育培训'},\r\n            // {keywords: '船员教育培训机构'}\r\n        ];\r\n        $.ajax({\r\n            url: '/page/preSearch/complete.jhtml',\r\n            async: false,\r\n            type: 'POST',\r\n            dataType: 'json',\r\n            data: {\r\n                keywords: keywords\r\n            },\r\n         ",
+   "lass=\"main_list_wrap\">\n                    <ul class=\"main_list_ul active\">\n                        <!-- 定义分页参数 -->\n                        <script type=\"text/javascript\">\n                            pageParam.curr = 1;\n                            pageParam.limit = 20;\n                            pageParam.count = 7845;\n                            pageParam.jump = function (obj, first) {\n         ",
+   "lass=\"main_list_ul active\">\n                        <!-- 定义分页参数 -->\n                        <script type=\"text/javascript\">\n                            pageParam.curr = 1;\n                            pageParam.limit = 20;\n                            pageParam.count = 7845;\n                            pageParam.jump = function (obj, first) {\n                                // console.log(obj);\n    ",
+   "  <!-- 定义分页参数 -->\n                        <script type=\"text/javascript\">\n                            pageParam.curr = 1;\n                            pageParam.limit = 20;\n                            pageParam.count = 7845;\n                            pageParam.jump = function (obj, first) {\n                                // console.log(obj);\n                                if (!first) {\n        ",
+   "pe=\"text/javascript\">\n                            pageParam.curr = 1;\n                            pageParam.limit = 20;\n                            pageParam.count = 7845;\n                            pageParam.jump = function (obj, first) {\n                                // console.log(obj);\n                                if (!first) {\n                                    if (obj.curr == 1) {\n   ",
+   "s('active');\n\n        $('.nav_lv2_list .before').attr('src', '/assets/img/nav_close.png');\n\n        $(this).find('.before').attr('src', '/assets/img/nav_open.png');\n\n\n    });\n    // 初始化分页器\n    var laypage = layui.laypage;\n    $(function () {\n        laypageRender();\n        // 定义传递过来的安全信息索引参数\n        var url = new URL(window.location.href);\n        var safeIndex = url.searchParams.get('safeIndex')",
+   "      $('.nav_lv2_list .before').attr('src', '/assets/img/nav_close.png');\n\n        $(this).find('.before').attr('src', '/assets/img/nav_open.png');\n\n\n    });\n    // 初始化分页器\n    var laypage = layui.laypage;\n    $(function () {\n        laypageRender();\n        // 定义传递过来的安全信息索引参数\n        var url = new URL(window.location.href);\n        var safeIndex = url.searchParams.get('safeIndex');\n        if (sa",
+   "('src', '/assets/img/nav_close.png');\n\n        $(this).find('.before').attr('src', '/assets/img/nav_open.png');\n\n\n    });\n    // 初始化分页器\n    var laypage = layui.laypage;\n    $(function () {\n        laypageRender();\n        // 定义传递过来的安全信息索引参数\n        var url = new URL(window.location.href);\n        var safeIndex = url.searchParams.get('safeIndex');\n        if (safeIndex && ['0','1','2'].indexOf(safe",
+   "           $('.left_nav_list:eq(' +  safeIndex + ') .nav_lv1_text:eq(0)').click();\n            $('.left_nav_list:eq(' +  safeIndex + ') .nav_lv2_list:eq(0)').click();\n        }\n    })\n    function laypageRender() {\n        laypage.render(pageParam);\n    }\n</script>\n</html>\n",
+   "st:eq(' +  safeIndex + ') .nav_lv1_text:eq(0)').click();\n            $('.left_nav_list:eq(' +  safeIndex + ') .nav_lv2_list:eq(0)').click();\n        }\n    })\n    function laypageRender() {\n        laypage.render(pageParam);\n    }\n</script>\n</html>\n",
+   "afeIndex + ') .nav_lv1_text:eq(0)').click();\n            $('.left_nav_list:eq(' +  safeIndex + ') .nav_lv2_list:eq(0)').click();\n        }\n    })\n    function laypageRender() {\n        laypage.render(pageParam);\n    }\n</script>\n</html>\n"
+  ],
+  "scripts": [
+   "<script type=\"text/javascript\">\n        var pageParam = {};\n        pageParam.elem = 'pagina';\n        pageParam.layout = ['count', 'prev', 'page', 'next', 'skip'];\n        pageParam.theme = '#1070b1';\n        pageParam.first = '首页';\n        pageParam.last = '末页';\n    </script>",
+   "<script type=\"text/javascript\">\r\n    function debounce(fn, delay) {\r\n        var handle;\r\n        return function (e) {\r\n            clearTimeout(handle);\r\n            handle = setTimeout(function () {\r\n                fn(e)\r\n            }, delay)\r\n        }\r\n    }\r\n    // keywords的输入框的keyup事件\r\n    $('#keywords').keyup(debounce(function () {\r\n        var keywords = $('#keywords').val();\r\n        if (!keywords) {\r\n            $('#js-search-res').hide();\r\n            $('#js-search-res').html('');\r\n            return;\r\n        }\r\n        // 根据输入的关键字调接口，返回相关词汇放在下拉内容中\r\n        // 假设返回的res.data数据为：\r\n        var data = [\r\n            // {keywords: '船员'},\r\n            // {keywords: '船员违法'},\r\n            // {keywords: '船员违法记分'},\r\n            // {keywords: '船员服务'},\r\n            // {keywords: '船员培训'},\r\n            // {keywords: '船员服务机构'},\r\n            // {keywords: '船员考试'},\r\n            // {keywords: '船员教育'},\r\n            // {keywords: '船员教育培训'},\r\n            // {keywords: '船员教育培训机构'}\r\n        ];\r\n        $.ajax({\r\n            url: '/page/preSearch/complete.jhtml',\r\n            async: false,\r\n            type: 'POST',\r\n            dataType: 'json',\r\n            data: {\r\n                keywords: keywords\r\n            },\r\n            success: function (result) {\r\n                $.each(result, function (i, item) {\r\n                    data.push({keywords: item});\r\n                })\r\n            }\r\n        });\r\n        if (!data || !data.length) {\r\n            $('#js-search-res').hide();",
+   "<script type=\"text/javascript\">\n                            pageParam.curr = 1;\n                            pageParam.limit = 20;\n                            pageParam.count = 7845;\n                            pageParam.jump = function (obj, first) {\n                                // console.log(obj);\n                                if (!first) {\n                                    if (obj.curr == 1) {\n                                        location.href = 'index.jhtml';\n                                    } else {\n                                        location.href = 'index_' + obj.curr + '.jhtml';\n                                    }\n                                }\n                            };\n                        </script>",
+   "<script type=\"text/javascript\">\n    //导航选中效果\n    $('.nav_block_list').eq(1).addClass('active');\n    //一级导航\n    $('.nav_lv1_text').on('click', function (e) {\n        e.stopPropagation();\n        $(this).addClass('active').parent('.left_nav_list').siblings('.left_nav_list').find('.nav_lv1_text').removeClass('active');\n        $(this).parent('.left_nav_list').siblings('.left_nav_list').find('.nav_lv2_list, .nav_lv3_list').removeClass('active');\n    });\n    //二级导航\n    $('.nav_lv2_list').on('click', function (e) {\n        e.stopPropagation();\n        $(this).addClass('active').siblings('.nav_lv2_list').removeClass('active');\n        $('.main_list_ul').removeClass('active').eq($(this).index()).addClass('active');\n\n        $('.nav_lv2_list .before').attr('src', '/assets/img/nav_close.png');\n\n        $(this).find('.before').attr('src', '/assets/img/nav_open.png');\n\n\n    });\n    // 初始化分页器\n    var laypage = layui.laypage;\n    $(function () {\n        laypageRender();\n        // 定义传递过来的安全信息索引参数\n        var url = new URL(window.location.href);\n        var safeIndex = url.searchParams.get('safeIndex');\n        if (safeIndex && ['0','1','2'].indexOf(safeIndex)>-1) {\n            $('.left_nav_list:eq(' +  safeIndex + ') .nav_lv1_text:eq(0)').click();\n            $('.left_nav_list:eq(' +  safeIndex + ') .nav_lv2_list:eq(0)').click();\n        }\n    })\n    function laypageRender() {\n        laypage.render(pageParam);\n    }\n</script>"
+  ],
+  "hrefs": [
+   "/9349e8456acc4748a4b5fd1496fdf46b/index.jhtml",
+   "/506e7b5822c248779c5bda23c9971b70/index.jhtml",
+   "/94df14ce1110415da44e67593e76619f/index.jhtml",
+   "/bdba5fad6e5d48679f970fcf8efb8636/index.jhtml",
+   "/c8896863b1014c438705536a03eb46ff/index.jhtml",
+   "/93b73989d22045f9bc3270a6eba35180/index.jhtml",
+   "/36ea3354c8f84953aba082d6d989c750/index.jhtml",
+   "/8e10ea74eb9e4c9690f8f891968add80/index.jhtml",
+   "/7b08405760384570a0fb44e9204c4b1d/index.jhtml",
+   "/1e478d409e854918bf12478b8a19f4a8/index.jhtml",
+   "/86de2fffff2c47f98359fd1f20d6508f/index.jhtml",
+   "/d3340711057b494b8fa09eedc4c5ead9/index.jhtml",
+   "/9340423406cc4507b2fb8af2492d2a3d/index.jhtml",
+   "/b5b0f3c7630d4967b1e6b06208575d15/index.jhtml",
+   "/325fdc0892b44313a63ee5c165be98ec/index.jhtml",
+   "/fa4501f3dbe44f70bc726f27132d4e04/index.jhtml",
+   "/d14ed012960b4064971270459a4a0d4d/index.jhtml",
+   "/8dbded82f3e5413b824e51445c79726c/index.jhtml",
+   "/2410a8d36f58469b89b64910c40590ae/index.jhtml",
+   "/50763510c4fc4f0180edd95f3304f47e/index.jhtml",
+   "/f24bc59d2aa34f338a1f6efa3bed3c93/index.jhtml",
+   "/e8a9bf8f7a104c13bad37a6a80a85612/index.jhtml",
+   "/dc8d821b39fb46908fd50924c86a7ac7/index.jhtml",
+   "/3d725583ac134dfcb74aa8c47b14a164/index.jhtml",
+   "/32fa3793394148f7b5c3ec112d2bf8af/index.jhtml",
+   "/8375b077b2cf4281a46b68e2ff8aa08f/index.jhtml",
+   "/5eb2863167464a6faaa1fca5bff0a2a9/index.jhtml",
+   "/fb8539bb3eef4c84b2d88046a3f0fa36/index.jhtml",
+   "/bd86d1eed69d4a1f918c438f6e750071/index.jhtml",
+   "/262e87da2376497e86418b877eb91584/index.jhtml",
+   "/9a9209e87533462e8ca46a13b1709752/index.jhtml",
+   "/23e8b7d1f2bd411ea9aef24f27c706c5/index.jhtml",
+   "/6e5e69a733ff4b64b59dd7584e28695b/index.jhtml",
+   "/5bf518aa3b6b46fd985e61de4155bcdc/index.jhtml",
+   "/b14708f904fd4916b47cfa38a5eb9925/index.jhtml",
+   "/b10ae251a585459f8d355cc65ace002f/index.jhtml",
+   "/9dd3c7b175b44aae81436228dab7de1a/index.jhtml",
+   "index.jhtml"
+  ]
+ },
+ "listPage2": {
+  "status": 200,
+  "final": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index_2.jhtml",
+  "count": 20,
+  "first": [
+   "LNG船舶—沪航警1007/26 2026-12-06",
+   "LNG加注船舶—沪航警1006/26 2026-12-05",
+   "LNG船舶—沪航警1005/26 2026-12-04"
+  ],
+  "last": [
+   "LNG船舶—沪航警994/26 2026-11-30",
+   "LNG试航船舶—沪航警993/26 2026-11-30",
+   "LNG船舶—沪航警992/26 2026-11-30"
+  ]
+ },
+ "listPage50": {
+  "status": 200,
+  "final": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index_50.jhtml",
+  "count": 20,
+  "first": [
+   "拖带作业—沪航警150/26 2026-02-27",
+   "LNG加注作业—沪航警149/26 2026-02-26",
+   "LNG船舶—沪航警148/26 2026-02-26"
+  ],
+  "last": [
+   "LNG船舶—沪航警135/26 2026-02-20",
+   "装载大件船舶—沪航警134/26 2026-02-20",
+   "有效航警简报—东部航警7/26 2026-02-20"
+  ]
+ },
+ "listPage400": {
+  "status": 200,
+  "final": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index_400.jhtml",
+  "count": 0,
+  "first": [],
+  "last": []
+ },
+ "homeChannels": [
+  "海船开航“一件事”全国实施 /html/cnmsa/bmfw/hckhyjs/index.html",
+  "安全信息 /html/cnmsa/hxaq/aqxx/index.html",
+  "北极航道 /html/cnmsa/hxaq/bjhd/index.html",
+  "安全知识 /html/cnmsa/hxaq/aqzs/index.html",
+  "海图改正通告 /24a774dd377c4548aa0b144c9e0d78b0.jhtml",
+  "事故教训 /html/cnmsa/hxaq/sgjx/index.html",
+  "国际航标组织理事会第五次会议在广州召开 共商全球导助航数字化 /html/cnmsa/xxgk/article/2026/96fc902692634fa8a348af5b7c8a88b9.html",
+  "一纸船检证书 激活航运活力 11-26 /html/cnmsa/xxgk/article/2026/c324ec184ea9424eab1d8d4ef24890d1.html",
+  "安全诚信航运公司等航运领域安全诚信主体纳入全国守信激励措施基 /html/cnmsa/xxgk/article/2026/315f1438fa734bffab30a2606afb0f82.html",
+  "交通运输部 应急管理部关于加强内河交通安全工作的意见 202 /html/cnmsa/xxgk/article/2026/63a64bf1c2084f12994061b3bf752b4e.html",
+  "中华人民共和国海事局关于实施中国籍国际航行船舶内外贸航线“畅 /html/cnmsa/xxgk/article/2026/950847b8fcdf4958896b35c663351c60.html",
+  "持有多套载重线证书中国籍国际航行船舶名录（持续更新） 202 /html/cnmsa/xxgk/article/2024/839771814c5b455ab15d227ad71a90c9.html",
+  "中华人民共和国海事局关于发布《国际航行海船法定检验技术规则（ /html/cnmsa/xxgk/article/2026/e3d946beecd34b65bd4f1b785870a791.html",
+  "中华人民共和国海事局关于发布《国内航行海船法定检验技术规则（ /html/cnmsa/xxgk/article/2026/a3777c1709ae4185bd28c00a6e0c00f4.html",
+  "交通运输部东海航海保障中心2026年度公开招聘应届博士研究生 /html/cnmsa/xxgk/article/2026/ce2ef938ea6d4d8cafb14ac3b277b7e8.html",
+  "交通运输部海事局安全服务产品采购项目公开招标公告 2026- /html/cnmsa/xxgk/article/2026/8570c3a476aa45ee8c58581468b58ce2.html",
+  "违法违规和事故险情多发航运企业公示 /page/msaComp/index.jhtml"
+ ],
+ "article": {
+  "status": 200,
+  "text": "中远海运船厂，拖带总长160米宽63米，希各航船注意。 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。"
+ },
+ "listMilitary": [],
+ "nga status=cancelled&navArea=P": {
+  "status": 503,
+  "length": 24412,
+  "head": "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n    <head>\r\n        <meta charset=\"utf-8\">\r\n        <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, shrink-to-fit=no\">\r\n        <meta name=\"theme-color\" content=\"#000000\">\r\n        <link rel=\"shortcut icon\" href=\"apology_objects/favicon.ico\">\r\n        <link rel=\"stylesheet\" href=\"apology_objects/bootstrap.min.css\" />\r\n        <link rel=\"stylesheet\" href=\"apology_objects/apology.css\">\r\n\r\n        <!-- Ecobar Script... **IMPORTANT** FOR LOCAL: HTTP   FOR CLOUD: HTTPS -->\r\n        <script>\r\n        //set classification of page\r\n        window.classification = \"unclassified\";\r\n        </script>\r\n        <script src=\"https://cdn.nga.mil/libs/ecobar/versions/3.1.0/ecobar.min.js\" defer></script>\r\n        <title>Maritime Safety Information</tit"
+ },
+ "nga status=all&navArea=P": {
+  "status": 503,
+  "length": 24413,
+  "head": "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n    <head>\r\n        <meta charset=\"utf-8\">\r\n        <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, shrink-to-fit=no\">\r\n        <meta name=\"theme-color\" content=\"#000000\">\r\n        <link rel=\"shortcut icon\" href=\"apology_objects/favicon.ico\">\r\n        <link rel=\"stylesheet\" href=\"apology_objects/bootstrap.min.css\" />\r\n        <link rel=\"stylesheet\" href=\"apology_objects/apology.css\">\r\n\r\n        <!-- Ecobar Script... **IMPORTANT** FOR LOCAL: HTTP   FOR CLOUD: HTTPS -->\r\n        <script>\r\n        //set classification of page\r\n        window.classification = \"unclassified\";\r\n        </script>\r\n        <script src=\"https://cdn.nga.mil/libs/ecobar/versions/3.1.0/ecobar.min.js\" defer></script>\r\n        <title>Maritime Safety Information</tit"
+ },
+ "nga navArea=P&msgYear=2024": {
+  "status": 503,
+  "length": 24414,
+  "head": "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n    <head>\r\n        <meta charset=\"utf-8\">\r\n        <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, shrink-to-fit=no\">\r\n        <meta name=\"theme-color\" content=\"#000000\">\r\n        <link rel=\"shortcut icon\" href=\"apology_objects/favicon.ico\">\r\n        <link rel=\"stylesheet\" href=\"apology_objects/bootstrap.min.css\" />\r\n        <link rel=\"stylesheet\" href=\"apology_objects/apology.css\">\r\n\r\n        <!-- Ecobar Script... **IMPORTANT** FOR LOCAL: HTTP   FOR CLOUD: HTTPS -->\r\n        <script>\r\n        //set classification of page\r\n        window.classification = \"unclassified\";\r\n        </script>\r\n        <script src=\"https://cdn.nga.mil/libs/ecobar/versions/3.1.0/ecobar.min.js\" defer></script>\r\n        <title>Maritime Safety Information</tit"
+ },
+ "nga status=cancelled&navArea=P&msgYear=2025&msgNumber=100": {
+  "status": 503,
+  "length": 24414,
+  "head": "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n    <head>\r\n        <meta charset=\"utf-8\">\r\n        <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, shrink-to-fit=no\">\r\n        <meta name=\"theme-color\" content=\"#000000\">\r\n        <link rel=\"shortcut icon\" href=\"apology_objects/favicon.ico\">\r\n        <link rel=\"stylesheet\" href=\"apology_objects/bootstrap.min.css\" />\r\n        <link rel=\"stylesheet\" href=\"apology_objects/apology.css\">\r\n\r\n        <!-- Ecobar Script... **IMPORTANT** FOR LOCAL: HTTP   FOR CLOUD: HTTPS -->\r\n        <script>\r\n        //set classification of page\r\n        window.classification = \"unclassified\";\r\n        </script>\r\n        <script src=\"https://cdn.nga.mil/libs/ecobar/versions/3.1.0/ecobar.min.js\" defer></script>\r\n        <title>Maritime Safety Information</tit"
+ },
+ "ru https://mil.ru/": {
+  "error": "UND_ERR_CONNECT_TIMEOUT",
+  "links": []
+ },
+ "ru https://www.rosmorport.ru/": {
+  "status": 200,
+  "final": "https://www.rosmorport.ru/",
+  "title": "РОСМОРПОРТ",
+  "links": [
+   "Навигационные услуги с использованием СУДС /services/vts_services/",
+   "Навигационные услуги с использованием СУДС /services/vts_services/",
+   "Навигационные услуги /services/vts_services/"
+  ]
+ },
+ "ru https://www.hydro-state.ru/": {
+  "error": "ECONNREFUSED",
+  "links": []
+ },
+ "ru https://nsr.rosatom.ru/": {
+  "error": "UND_ERR_CONNECT_TIMEOUT",
+  "links": []
+ },
+ "ru https://www.morflot.gov.ru/": {
+  "error": "ENOTFOUND",
+  "links": []
+ },
+ "ru https://pmaport.ru/": {
+  "error": "ENOTFOUND",
+  "links": []
+ },
+ "ru https://www.mapm.ru/": {
+  "error": "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "links": []
+ }
+}
