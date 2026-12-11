@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {bureaus, listSize, listRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
+import {bureaus, listSize, listRows, listTemplateRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
 import {backfill, client, readState, waitAfterStop, MAX_STOPS, MAX_BACK, LATE_LIMIT, FAIL_RUNS, UNREAD_LIMIT, STALE_MS} from '../history/cn-backfill.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/cn-msa/${name}`, import.meta.url), 'utf8');
@@ -221,6 +221,43 @@ test('a row dated older than the rows below it does not end the reading of its l
   const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-11-19'});
   assert.equal(r.state.done, true, r.stopped);
   assert.deepEqual(['2024-12-03', '2024-12-02', '2024-12-01', '2024-11-19'].map((d) => ids(read(dir, d) || [])), [['a3'], ['a2'], ['a1'], ['z']]);
+  // It is kept aside, and a look asked for.
+  assert.deepEqual(r.state.skipped.map((x) => [ids([x])[0], x.why]), [['ancient', 'dated before the floor, above rows of the range']]);
+  assert.match(r.alert, /^1 list rows set aside/);
+});
+
+test('rows dated out of the range, below or above rows of it, are kept aside and asked about, and the list is read to its end', async () => {
+  // A row after the end below rows of the range; two rows before the floor
+  // filling a page above rows of the range.
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [row('top', '2024-12-09', 8), row('a3', '2024-12-03', 3), row('a2', '2024-12-02', 2), row('future', '2027-01-02', 9), row('x1', '2009-01-01', 5), row('x2', '2009-01-01', 6), row('a1', '2024-12-01', 1), row('z', '2024-11-19', 0), row('end', '2009-01-01', 7)];
+  const {fetcher} = site({[SH.url]: rows});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-11-19'});
+  assert.equal(r.state.done, true, r.stopped);
+  assert.deepEqual(['2024-12-03', '2024-12-02', '2024-12-01', '2024-11-19'].map((d) => ids(read(dir, d) || [])), [['a3'], ['a2'], ['a1'], ['z']]);
+  // The row above the range at the top, and the row before the floor at the end, are not.
+  assert.deepEqual(r.state.skipped.map((x) => ids([x])[0]).sort(), ['future', 'x1', 'x2']);
+  assert.match(r.alert, /^3 list rows set aside/);
+  assert.deepEqual(r.state.lists.sh.below.map((x) => ids([x])[0]), ['end']);
+});
+
+test('a page read again with fewer rows in the list goes back a page, whatever the dates on it', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const shRows = [row('r8', '2025-03-31', 8), row('r7', '2025-03-30', 7), row('r6', '2025-03-29', 6), row('r5', '2025-01-20', 5), row('r4', '2025-01-10', 4), row('r3', '2025-01-09', 3), row('odd', '2025-06-01', 9), row('r2', '2024-12-02', 2), row('r1', '2024-12-01', 1)];
+  const s = site({[SH.url]: shRows});
+  let down = true;
+  const fetcher = async (url, init) => (down && url.endsWith('index_3.jhtml') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-06-01', from: '2024-12-01'};
+  await backfill({...opts, search: quiet(fetcher, clock)});
+  shRows.splice(0, 3);
+  down = false;
+  let r;
+  for (let i = 0; i < 10 && !(r?.state.done); i++) r = await backfill({...opts, search: quiet(fetcher, clock), retry: true});
+  assert.equal(r.state.done, true, r.stopped);
+  const all = days('2024-12-01', '2025-06-01').flatMap((d) => read(dir, d) || []);
+  for (const id of ['r8', 'r7', 'r6', 'r5', 'r4', 'r3', 'r2', 'r1']) assert.ok(ids(all).includes(id), `${id} missing`);
 });
 
 test('a last page that holds other than the count leaves it stops the run', async () => {
@@ -729,13 +766,13 @@ test('a run out of time while reading the articles of a day leaves the day to th
 
 test('more rows than LATE_LIMIT turning up after their day was written stop the run before the day is written', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
-  const rows = [row('a3', '2024-12-03', 3), row('a2', '2024-12-02', 2), row('a1', '2024-12-01', 1), row('b0', '2024-11-30', 7)]
+  const rows = [row('a3', '2024-12-03', 3), row('a2', '2024-12-02', 2), row('a1', '2024-12-01', 1), row('b0', '2024-12-01', 7)]
     .concat(Array.from({length: LATE_LIMIT + 1}, (_, i) => row(`x${i}`, '2024-12-03', i)))
     .concat([row('a0', '2024-11-30', 0)]);
   const {fetcher, calls} = site({[SH.url]: rows}, {limit: 2});
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
   const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01'});
-  assert.match(r.stopped, /^failed: 51 rows of 2024-12-01 came after their own day was written/);
+  assert.match(r.stopped, /^failed: 51 rows of 2024-12-01 came after their own day was written \(sh 51; 2024-12-03 to 2024-12-03\)/);
   // Only a person can end it: said at once.
   assert.equal(r.state.stopped.person, true);
   assert.match(r.alert, /^waits for a person/);
@@ -744,6 +781,12 @@ test('more rows than LATE_LIMIT turning up after their day was written stop the 
   assert.deepEqual(ids(read(dir, '2024-12-03')), ['a3']);
   assert.deepEqual(ids(read(dir, '2024-12-02')), ['a2']);
   assert.equal(read(dir, '2024-12-01'), null);
+});
+
+test('the rows of the list template on a page are counted, none without the template', () => {
+  const html = fixture('sh-list-115.html');
+  assert.equal(listTemplateRows(html), 20);
+  assert.equal(listTemplateRows(html.replace(/main_list_li/g, 'x')), 0);
 });
 
 const bare = (html) => html.replace(/航警|航通|航行警告|航行通告|IN[ -]FORCE|TOWING|MILITARY|CANCEL/gi, '作业').replace(/\b(CN|CE|CS|TJ|LN|HB|SD|LYG|JS|SH|ZJ|FJ|GD|SZ|GX|HN)(\s*\d+\s*)\//gi, '$1$2-');
@@ -1395,10 +1438,10 @@ test('undated rows set aside ask for a look until a person has seen them', async
   let r = await backfill({...opts, search: quiet(fetcher, clock)});
   assert.equal(r.state.done, true, r.stopped);
   assert.equal(r.state.skipped.length, 1);
-  assert.match(r.alert, /^1 undated list rows set aside/);
+  assert.match(r.alert, /^1 list rows set aside, undated or dated out of range/);
   assert.equal(r.more, false);
   r = await backfill({...opts, search: quiet(fetcher, clock)});
-  assert.match(r.alert, /^1 undated list rows set aside/);
+  assert.match(r.alert, /^1 list rows set aside/);
   const state = readState(dir);
   state.skippedSeen = 1;
   writeState(dir, state);

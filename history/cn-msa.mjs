@@ -40,6 +40,11 @@ export function listSize(html) {
 /** The opening tag of a row of the site's list template. */
 const LIST_ROW = /<li\b[^>]*\bclass\s*=\s*["'][^"']*\bmain_list_li\b[^"']*["'][^>]*>/gi;
 
+/** How many rows of the site's list template a page holds (0 without the template). */
+export function listTemplateRows(html) {
+  return (String(html).match(LIST_ROW) || []).length;
+}
+
 /** The rows of one list page: {url, title, date (Beijing day) or null, raw, attachment}. */
 export function listRows(html, base) {
   let entries, structure;

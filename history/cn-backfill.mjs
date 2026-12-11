@@ -19,7 +19,7 @@ import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {robotsAllows} from './xnotam.mjs';
-import {BASE, USER_AGENT, bureaus, pageUrl, listSize, listRows, restricted, articleRow, articleRedirect, dayPath, packDay, addDays} from './cn-msa.mjs';
+import {BASE, USER_AGENT, bureaus, pageUrl, listSize, listRows, listTemplateRows, restricted, articleRow, articleRedirect, dayPath, packDay, addDays} from './cn-msa.mjs';
 
 /** The live collector reads the same site from the same kind of address: go slowly. */
 export const GAP_MS = 5000;
@@ -89,11 +89,11 @@ export function writeState(dir, state) {
  * the chain leaves the next run to the schedule, whose failures are heard.
  */
 export function needsLook(state, t) {
-  if ((state.skipped?.length || 0) > (state.skippedSeen || 0)) return `${state.skipped.length - (state.skippedSeen || 0)} undated list rows set aside (skipped)`;
-  if (state.done) return null;
   const s = state.stopped;
-  if (waitAfterStop(s) === Infinity) return `stopped after ${s.count} stops in a row: ${s.reason}`;
-  if (s?.person) return `waits for a person (stop ${s.count}): ${s.reason}`;
+  if (!state.done && waitAfterStop(s) === Infinity) return `stopped after ${s.count} stops in a row: ${s.reason}`;
+  if (!state.done && s?.person) return `waits for a person (stop ${s.count}): ${s.reason}`;
+  if ((state.skipped?.length || 0) > (state.skippedSeen || 0)) return `${state.skipped.length - (state.skippedSeen || 0)} list rows set aside, undated or dated out of range (skipped)`;
+  if (state.done) return null;
   if (state.updatedAt && t - Date.parse(state.updatedAt) > STALE_MS) return `no day written since ${state.updatedAt}${s ? `; last stop: ${s.reason}` : ''}`;
   return null;
 }
@@ -308,7 +308,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           const known = (r) => list.seen?.includes(r.url) || state.recent[r.url] || state.pending.some((p) => p.url === r.url);
           const dated = rows.filter((r) => r.date);
           const top = list.past ?? list.oldest;
-          if (n === list.page && n > 1 && top && dated.length && dated.every((r) => r.date <= top) && !rows.some(known)) {
+          // Fewer rows than before is rows removed above, whatever the dates.
+          const fewer = size && list.count && size.count < list.count;
+          if (n === list.page && n > 1 && ((top && dated.length && dated.every((r) => r.date <= top)) || fewer) && !rows.some(known)) {
             backs[source.id] = (backs[source.id] || 0) + 1;
             if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
             list.page = n - 1;
@@ -318,14 +320,29 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           }
           const pending = new Set(state.pending.map((p) => p.url));
           const seen = new Set(list.seen || []);
+          const aside = (r, why) => {
+            if (!state.skipped.some((x) => x.url === r.url)) state.skipped.push({bureau: source.id, page: n, url: r.url, title: r.title, raw: r.raw, date: r.date, ...(why ? {why} : {})});
+          };
+          // Rows newer than the end are the top of the list; one below a row
+          // of the range is dated out of order. Rows older than the floor end
+          // the list; one above a row of the range is dated out of order.
+          let inRange = !!(list.oldest && list.oldest <= state.end);
+          list.below ||= [];
           for (const r of rows) {
-            if (!r.date) {
-              // Kept aside, not read: a day file holds the rows of its day.
-              if (!state.skipped.some((x) => x.url === r.url)) state.skipped.push({bureau: source.id, page: n, url: r.url, title: r.title, raw: r.raw});
+            // Kept aside, not read: a day file holds the rows of its day.
+            if (!r.date) { aside(r); continue; }
+            const had = pending.has(r.url) || seen.has(r.url) || state.recent[r.url];
+            if (r.date > state.end) {
+              if (inRange && !had) aside(r, 'dated after the end, below rows of the range');
               continue;
             }
-            if (r.date < state.from || r.date > state.end) continue;
-            if (pending.has(r.url) || seen.has(r.url) || state.recent[r.url]) continue;
+            if (r.date < state.from) {
+              if (!list.below.some((x) => x.url === r.url)) list.below.push({url: r.url, title: r.title, date: r.date});
+              continue;
+            }
+            inRange = true;
+            for (const b of list.below.splice(0)) aside(b, 'dated before the floor, above rows of the range');
+            if (had) continue;
             state.pending.push({bureau: source.id, ...r});
             pending.add(r.url);
           }
@@ -337,10 +354,14 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           if (n > list.page) backs[source.id] = 0;
           list.page = n;
           if (size) list.count = size.count;
-          if (dates.length) list.past = dates[dates.length - 1];
+          // A page of rows dated before the floor says nothing of the range.
+          if (dates.length && dates[dates.length - 1] >= state.from) list.past = dates[dates.length - 1];
           // The last page holds what the count leaves for it.
-          if (size && n >= size.pages && rows.length !== size.count - (size.pages - 1) * size.limit) throw new Error(`${source.id} page ${n}: ${rows.length} rows on the last page of a list of ${size.count} (${size.limit} a page)`);
-          if ((list.past && list.past < state.from) || (size && n >= size.pages)) list.finished = true;
+          const held = listTemplateRows(html) || rows.length;
+          if (size && n >= size.pages && held !== size.count - (size.pages - 1) * size.limit) throw new Error(`${source.id} page ${n}: ${held} rows on the last page of a list of ${size.count} (${size.limit} a page)`);
+          // A list ends on its last page only: rows dated before the floor
+          // do not end it.
+          if (size && n >= size.pages) list.finished = true;
           writeState(dir, state);
         }
       }
@@ -348,7 +369,11 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       const take = state.pending.filter((p) => p.date >= day);
       // Counted before any article is read: a stop here costs no requests.
       const late = take.filter((p) => p.date > day).length;
-      if (late > LATE_LIMIT) throw new Person(`${late} rows of ${day} came after their own day was written; a list is being read again`);
+      if (late > LATE_LIMIT) {
+        const by = Object.entries(take.filter((p) => p.date > day).reduce((t, p) => ((t[p.bureau] = (t[p.bureau] || 0) + 1), t), {})).map(([b, k]) => `${b} ${k}`).join(', ');
+        const dates = take.filter((p) => p.date > day).map((p) => p.date).sort();
+        throw new Person(`${late} rows of ${day} came after their own day was written (${by}; ${dates[0]} to ${dates[dates.length - 1]}); a list is being read again`);
+      }
       const rows = [];
       // Whether each article was read (r) or not (x), added to the window
       // once the day is written. 404, 410 and unreachable count as not read,
