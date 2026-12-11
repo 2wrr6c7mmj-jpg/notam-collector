@@ -1,0 +1,382 @@
+// Reads the past navigational warnings of the China MSA bureaus
+// (history/cn-msa.mjs) into day files on the `history-navwarn` branch, newest
+// day first, from END_DAY back as far as the lists go (Beijing days, as the
+// lists date them). One request at a time, GAP_MS apart.
+//
+// The lists are newest first, 20 rows a page. A day is written once every
+// bureau's list has been read past it (to a row of an earlier day), so the
+// day file holds every warning the lists date on that day. Rows that move
+// down the lists while they are read (new warnings are added on top) come
+// again on a later page; they are dropped by URL (the URLs of each list's
+// last page read, and of the days written lately). A row dated after a day
+// already written, and not seen before, goes into the day being written,
+// marked `late`.
+//
+//   node --experimental-transform-types --import ./runtime/register.mjs history/cn-backfill.mjs \
+//     --dir <history-navwarn checkout> [--minutes 240] [--wait-max 90] [--retry true]
+//     [--summary <file>] [--output <file>]
+import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {robotsAllows} from './xnotam.mjs';
+import {BASE, USER_AGENT, bureaus, pageUrl, listSize, listRows, restricted, articleRow, articleRedirect, dayPath, packDay, addDays} from './cn-msa.mjs';
+
+/** The live collector reads the same site from the same kind of address: go slowly. */
+export const GAP_MS = 5000;
+export const RETRY_WAITS_MS = [30000, 120000];
+/** A floor below the oldest rows of the lists (2015-11 on 2026-12-11): the backfill reads every list to its end. */
+export const FROM_DAY = '2010-01-01';
+/** The archive of published snapshots starts on 2026-12-02; two days of overlap. */
+export const END_DAY = '2026-12-03';
+export const STATE_PATH = 'v1/state.json';
+/** URLs of written days are kept this many days above the day being read, to drop rows that move down the lists. */
+export const RECENT_DAYS = 45;
+/** Each list keeps the URLs of its last pages read (newest first), to drop rows that move down past the days kept in `recent`. */
+export const SEEN_URLS = 100;
+/** A list page read longer ago than this is read again before the next one: rows removed above it move rows up past it. */
+export const REREAD_MS = 10 * 60000;
+/** The backfill stops when this many of the last UNREAD_WINDOW articles (404 and 410 aside) were not read. */
+export const UNREAD_WINDOW = 40;
+export const UNREAD_LIMIT = 20;
+/** The page kept with a row whose body was not read, to read it again later. */
+export const KEEP_HTML = 60000;
+/** Pages a list may go back in a row looking for a row read before. */
+export const MAX_BACK = 10;
+/** After a stop, runs wait 3 h, doubling to 24 h (at least 24 h after a refusal); after MAX_STOPS stops in a row the backfill stays stopped. */
+export const BACKOFF_MS = 3 * 3600000;
+export const MAX_BACKOFF_MS = 24 * 3600000;
+export const MAX_STOPS = 8;
+
+/** The source said no (401, 403, 412, 429, a restriction page, a redirect of a list; an article turned away while the bureau's list cannot be read either): runs wait a day. */
+export class Refused extends Error {}
+/** Too many recent articles were not read: the parser or the site needs a look. Not retried at once, and counted across days written. */
+export class Unread extends Error {}
+/** An answer a retry would not change (a 3xx not followed, or another 4xx). */
+export class Final extends Error {
+  constructor(message, status, location) { super(message); this.status = status; this.location = location; }
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function readState(dir) {
+  const file = path.join(dir, STATE_PATH);
+  if (!existsSync(file)) return null;
+  const s = JSON.parse(readFileSync(file, 'utf8'));
+  if (s.next && !DAY.test(s.next)) throw new Error(`Bad state.next ${s.next}`);
+  return s;
+}
+
+export function writeState(dir, state) {
+  const file = path.join(dir, STATE_PATH);
+  mkdirSync(path.dirname(file), {recursive: true});
+  writeFileSync(file, JSON.stringify(state, null, 1) + '\n');
+}
+
+/** How long runs wait after the last stop, or Infinity once stopped for good. */
+export function waitAfterStop(stopped) {
+  if (!stopped) return 0;
+  if ((stopped.count || 0) >= MAX_STOPS) return Infinity;
+  if (stopped.retryNow) return 0;
+  const backoff = Math.min(MAX_BACKOFF_MS, BACKOFF_MS * 2 ** Math.max(0, (stopped.count || 1) - 1));
+  return stopped.refused ? Math.max(MAX_BACKOFF_MS, backoff) : backoff;
+}
+
+/** GET, one request at a time, at least `gap` apart, with retries for network errors and 5xx. */
+export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, gap = GAP_MS, waits = RETRY_WAITS_MS} = {}) {
+  let last = -Infinity, requests = 0;
+  async function pace() {
+    const wait = last + gap - now();
+    if (wait > 0) await sleep(wait);
+    last = now();
+    requests++;
+  }
+  async function get(first, {missingOk = false, article = false} = {}) {
+    let error, url = first;
+    const visited = [];
+    for (let i = 0; i <= waits.length; i++) {
+      if (i) await sleep(waits[i - 1]);
+      try {
+        await pace();
+        const r = await fetcher(url, {headers: {'user-agent': USER_AGENT}, redirect: 'manual', signal: AbortSignal.timeout(60000)});
+        if (missingOk && r.status === 404) return null;
+        // 412 is what the bot checks of Chinese government sites answer.
+        if ([401, 403, 412, 429].includes(r.status)) throw new Refused(`${url} answered ${r.status}`);
+        if (r.status >= 300 && r.status < 400) {
+          const location = r.headers?.get?.('location') || '';
+          const next = article && [301, 302, 303, 307, 308].includes(r.status) ? articleRedirect(url, location) : null;
+          if (next && visited.length < 2 && next !== first && !visited.includes(next)) {
+            visited.push(url);
+            url = next;
+            i--;
+            continue;
+          }
+          throw new Final(`${first} answered ${r.status}${visited.length ? ` after ${visited.length} redirects` : ''}`, r.status, safeLocation(url, location));
+        }
+        if (r.status >= 400 && r.status < 500) throw new Final(`${url} answered ${r.status}`, r.status);
+        if (r.status !== 200) throw new Error(`${url} answered ${r.status}`);
+        const text = await r.text();
+        if (restricted(text)) throw new Refused(`${url} answered with an access restriction page`);
+        return text;
+      } catch (e) {
+        if (e instanceof Refused || e instanceof Final) throw e;
+        error = e;
+      }
+    }
+    throw error;
+  }
+  return {get, get requests() { return requests; }};
+}
+
+/** Where a redirect pointed, as the collector records it: the origin and a plain path, never the query. */
+export function safeLocation(url, location) {
+  if (!location) return null;
+  let t;
+  try { t = new URL(location, url); } catch { return 'invalid'; }
+  return `${t.origin}${/^\/[a-zA-Z0-9/_.-]{0,180}$/.test(t.pathname) ? t.pathname : '/[path omitted]'}${t.search ? ' (query omitted)' : ''}`;
+}
+
+function newState(end, from, ids) {
+  return {
+    source: `${BASE} 航行警告 lists of the sea and inland bureaus (rows by the day the list gives, Beijing time)`,
+    bureaus: ids, from, end, next: end,
+    lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false, seen: []}])),
+    pending: [], recent: {}, skipped: [], unread: {window: '', stops: 0}, days: {}, done: false, stopped: null,
+  };
+}
+
+/**
+ * One run. Returns {days, rows, more, stopped, waiting, slept, state}. The
+ * source's failures end the run with `stopped` set; days written are kept.
+ */
+export async function backfill({dir, search = client(), retry = false, waitMaxMs = 0, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 240 * 60000, end = END_DAY, from = FROM_DAY, sources = bureaus()}) {
+  let started = now();
+  const chain = waitMaxMs > 0;
+  let state = readState(dir) ?? newState(end, from, sources.map((s) => s.id));
+  const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false};
+  if (state.done) return {...out, state};
+  state.skipped ||= [];
+  state.unread ||= {window: '', stops: 0};
+  if (state.bureaus.join(',') !== sources.map((s) => s.id).join(',')) throw new Error('The bureau list changed since the backfill began; see the README before going on.');
+  const wait = waitAfterStop(state.stopped);
+  const left = state.stopped && !(retry && wait !== Infinity) ? wait - (started - Date.parse(state.stopped.at)) : 0;
+  if (left > 0) {
+    if (chain && wait !== Infinity) {
+      const ms = Math.min(left, waitMaxMs);
+      await sleep(ms);
+      out.slept = ms;
+      started = now();
+    }
+    if (!chain || wait === Infinity || left > waitMaxMs) {
+      out.waiting = true;
+      out.more = chain && wait !== Infinity;
+      out.stopped = wait === Infinity ? `stopped after ${state.stopped.count} stops in a row: ${state.stopped.reason}` : null;
+      return {...out, state};
+    }
+  }
+  const over = () => now() - started > budgetMs;
+  // A list's last page is read again before the next one when it was read in
+  // an earlier run or more than REREAD_MS ago: rows removed above it would
+  // otherwise move a row up past it.
+  const fresh = {}, backs = {};
+  // An article that turned the reader away: if the bureau's first list page
+  // still reads, the answer is the article's own and is stored; if not, the
+  // site is turning the reader away and the run stops.
+  async function listStillReads(source) {
+    try {
+      const html = await search.get(source.url);
+      return listRows(html, source.url).length > 0;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    const robots = await search.get(`${BASE}/robots.txt`, {missingOk: true});
+    if (robots !== null) {
+      for (const p of ['/html/cnmsa/hxaq/article/', '/0123456789abcdef.jhtml', ...sources.flatMap((s) => [new URL(s.url).pathname, new URL(pageUrl(s.url, 2)).pathname])]) {
+        if (!robotsAllows(robots, p)) throw new Refused(`robots.txt now disallows ${p}`);
+      }
+    }
+    run: while (state.next >= state.from) {
+      if (over()) { out.more = true; break; }
+      // Every list read to its end and every row written: nothing older to read.
+      if (sources.every((s) => state.lists[s.id].finished) && !state.pending.length) break;
+      const day = state.next;
+      // Read every list past this day.
+      for (const source of sources) {
+        const list = state.lists[source.id];
+        while (!list.finished && !(list.oldest && list.oldest < day)) {
+          if (over()) { out.more = true; break run; }
+          const n = list.page > 0 && !(fresh[source.id] > now() - REREAD_MS) ? list.page : list.page + 1;
+          let html;
+          try {
+            html = await search.get(pageUrl(source.url, n));
+          } catch (e) {
+            if (e instanceof Final && e.status < 400) throw new Refused(`${e.message} (a list)`);
+            throw e;
+          }
+          fresh[source.id] = now();
+          const size = listSize(html);
+          // Past the end of a list that has grown shorter: rows were removed
+          // above, and rows not read yet may have moved up onto pages already
+          // read. Go to the list's last page and, from there, back to a known
+          // row, as for rows removed above.
+          if (size && n > size.pages && n > 1) {
+            backs[source.id] = (backs[source.id] || 0) + 1;
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
+            list.page = Math.max(1, Math.min(size.pages, n - 1));
+            delete fresh[source.id];
+            writeState(dir, state);
+            continue;
+          }
+          // Fewer rows than when the page before was read: rows were removed
+          // above, and some may have moved up past that page. Read it again.
+          if (size && n === list.page + 1 && n > 1 && list.count && size.count < list.count) {
+            backs[source.id] = (backs[source.id] || 0) + 1;
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
+            list.count = size.count;
+            delete fresh[source.id];
+            writeState(dir, state);
+            continue;
+          }
+          const rows = listRows(html, source.url);
+          if (!rows.length) throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
+          // A page read again whose rows are all older than any row read in the
+          // list, none of them seen: rows were removed above it and some moved
+          // up past it, so go back a page before going on. (Rows added on top
+          // move rows down instead, which are no older than the oldest read.)
+          const known = (r) => list.seen?.includes(r.url) || state.recent[r.url] || state.pending.some((p) => p.url === r.url);
+          if (n === list.page && n > 1 && list.oldest && rows.every((r) => r.date && r.date <= list.oldest && !known(r))) {
+            backs[source.id] = (backs[source.id] || 0) + 1;
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
+            list.page = n - 1;
+            delete fresh[source.id];
+            writeState(dir, state);
+            continue;
+          }
+          const pending = new Set(state.pending.map((p) => p.url));
+          const seen = new Set(list.seen || []);
+          for (const r of rows) {
+            if (!r.date) {
+              // Kept aside, not read: a day file holds the rows of its day.
+              if (!state.skipped.some((x) => x.url === r.url)) state.skipped.push({bureau: source.id, page: n, url: r.url, title: r.title, raw: r.raw});
+              continue;
+            }
+            if (r.date < state.from || r.date > state.end) continue;
+            if (pending.has(r.url) || seen.has(r.url) || state.recent[r.url]) continue;
+            state.pending.push({bureau: source.id, ...r});
+            pending.add(r.url);
+          }
+          const dates = rows.map((r) => r.date).filter(Boolean).sort();
+          if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
+          list.seen = [...new Set([...rows.map((r) => r.url), ...(list.seen || [])])].slice(0, SEEN_URLS);
+          list.page = n;
+          if (size) list.count = size.count;
+          backs[source.id] = 0;
+          const oldest = dates[0];
+          if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
+          writeState(dir, state);
+        }
+      }
+      // Every list is past the day: write it.
+      const take = state.pending.filter((p) => p.date >= day);
+      const rows = [];
+      // Whether each article was read, added to the window once the day is written.
+      let marks = '';
+      for (const p of take) {
+        const source = sources.find((s) => s.id === p.bureau);
+        const base = {bureau: p.bureau, url: p.url, listTitle: p.title, listDate: p.raw};
+        let row;
+        if (p.attachment) row = {...base, status: 'attachment'};
+        else {
+          let html = null;
+          try {
+            html = await search.get(p.url, {article: true});
+            row = await articleRow(html, p, source, now());
+          } catch (e) {
+            if (!(e instanceof Final)) throw e;
+            row = {...base, status: `http-${e.status}`, ...(e.location ? {location: e.location} : {})};
+          }
+          // A page that is gone stays gone; any other 3xx or 4xx, or a page
+          // that is not an article, may be the site turning the reader away.
+          const odd = (row.status.startsWith('http-') && !['http-404', 'http-410'].includes(row.status)) || row.status === 'not-article';
+          if (odd && !(await listStillReads(source))) throw new Refused(`${p.url} answered ${row.status}, and the ${source.id} list does not read either`);
+          if (html && ['no-body', 'parse-error', 'not-article'].includes(row.status)) row.html = String(html).slice(0, KEEP_HTML);
+        }
+        if (!['attachment', 'http-404', 'http-410'].includes(row.status)) {
+          marks += row.status === 'read' ? 'r' : 'x';
+          const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
+          const bad = w.split('x').length - 1;
+          if (bad >= UNREAD_LIMIT) throw new Unread(`${bad} of the last ${w.length} articles were not read (at ${p.url}, ${row.status}); the parser or the site needs a look`);
+        }
+        if (p.date > day) row.late = true;
+        row.readAt = new Date(now()).toISOString();
+        rows.push(row);
+      }
+      // Only a full checkout has the day files; the workflow's stage step is
+      // what keeps the branch append only.
+      const file = path.join(dir, dayPath(day));
+      if (existsSync(file)) throw new Error(`${dayPath(day)} already exists`);
+      mkdirSync(path.dirname(file), {recursive: true});
+      writeFileSync(file, packDay(rows));
+      const by = {}, status = {};
+      for (const r of rows) { by[r.bureau] = (by[r.bureau] || 0) + 1; status[r.status] = (status[r.status] || 0) + 1; }
+      state.days[day] = {rows: rows.length, by, status, ...(rows.some((r) => r.late) ? {late: rows.filter((r) => r.late).length} : {})};
+      for (const p of take) state.recent[p.url] = day;
+      const keep = addDays(day, RECENT_DAYS);
+      for (const [u, d] of Object.entries(state.recent)) if (d > keep) delete state.recent[u];
+      state.pending = state.pending.filter((p) => p.date < day);
+      const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
+      state.unread.window = w;
+      if (w.length === UNREAD_WINDOW && w.split('x').length - 1 <= 2) state.unread.stops = 0;
+      state.next = addDays(day, -1);
+      state.stopped = null;
+      state.updatedAt = new Date(now()).toISOString();
+      writeState(dir, state);
+      out.days++; out.rows += rows.length;
+    }
+    if (state.next < state.from || (sources.every((s) => state.lists[s.id].finished) && !state.pending.length)) { state.done = true; out.more = false; }
+  } catch (e) {
+    const refused = e instanceof Refused, unread = e instanceof Unread;
+    const retryNow = !refused && !unread && out.days > 0;
+    let count = (state.stopped?.count || 0) + 1;
+    if (unread) {
+      // Days written in between do not reset this count; a clean stretch of articles does.
+      state.unread.stops = (state.unread.stops || 0) + 1;
+      state.unread.window = '';
+      count = Math.max(count, state.unread.stops);
+    }
+    out.stopped = `${refused ? 'refused' : 'failed'}: ${e.message}`;
+    state.stopped = {at: new Date(now()).toISOString(), reason: out.stopped, refused, retryNow, ...(unread ? {unread: true} : {}), count};
+    out.more = chain ? state.stopped.count < MAX_STOPS : retryNow;
+  }
+  writeState(dir, state);
+  return {...out, state};
+}
+
+function args(argv) {
+  const a = {};
+  for (let i = 0; i < argv.length; i += 2) a[argv[i].replace(/^--/, '')] = argv[i + 1];
+  return a;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const a = args(process.argv.slice(2));
+  if (!a.dir) throw new Error('--dir is required');
+  if (a.retry !== undefined && !['true', 'false'].includes(a.retry)) throw new Error(`Bad --retry ${a.retry}`);
+  const waitMax = Number(a['wait-max'] || 0);
+  if (!(waitMax >= 0)) throw new Error(`Bad --wait-max ${a['wait-max']}`);
+  const search = client();
+  const r = await backfill({dir: a.dir, search, retry: a.retry === 'true', waitMaxMs: waitMax * 60000, budgetMs: Number(a.minutes || 240) * 60000});
+  const s = r.state;
+  const lines = [
+    ...(r.slept ? [`Slept ${Math.round(r.slept / 60000)} minutes of the wait after the stop at ${s.stopped?.at}.`] : []),
+    r.waiting ? `Past China MSA warnings: waiting after the last stop (${s.stopped?.at}).` : `Past China MSA warnings: ${r.days} days, ${r.rows} rows read in ${search.requests} requests.`,
+    `From ${s.from} to ${s.end}, next ${s.next}${s.done ? ' (done)' : ''}; ${s.pending.length} listed rows waiting for their day; ${s.skipped?.length || 0} undated rows set aside.`,
+    `Rows so far by status: ${Object.entries(Object.values(s.days).reduce((t, d) => { for (const [k, v] of Object.entries(d.status || {})) t[k] = (t[k] || 0) + v; return t; }, {})).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`,
+    ...(r.stopped ? [`Stopped: ${r.stopped}`] : []),
+  ];
+  console.log(lines.join('\n'));
+  if (a.summary) appendFileSync(a.summary, lines.join('\n\n') + '\n');
+  if (r.stopped) console.log(`::warning::${r.stopped}`);
+  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\n`);
+}
