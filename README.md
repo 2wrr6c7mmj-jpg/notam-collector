@@ -174,6 +174,28 @@ node --no-warnings --experimental-transform-types --import ./runtime/register.mj
 
 変換の件数（変えなかった行の理由ごとの数、部の文字でつないだ数 `byPart`・END PART の印でつないだ数 `byPiece`、送り直しとして落とした電文の数 `dropped`、閉じ括弧の無い本文の数 `unclosed`、同じ本文の写し・訂正の数、参照先の無い NOTAMR・NOTAMC の数、後から届いた対象の数 `lateTarget`）と、`--at` ごとの地点別の件数を出します。`--rule 名前=値` で `RULES` の項目を変えます（何度でも）。
 
+### 記録の最初の時点と比べる（`history/replay-overlap.mjs`）
+
+`archive` の最初の時点（実際に公開された航空のタブ）と、同じ時刻に `replayAt` で作り直した源の項目を、通報ごと（地点｜番号）に比べます。読むだけで、何も書きません。比べるのは、組立がそのまま残す欄（`id`・`location`・`text`・`issued`・`start`・`end`・`permanent`・`cancelled`。2026-12-11 の `data` の nms.json 3,384 件は、同じ項目を記録した時点とこれらがすべて一致）と、手がかりとしての形です。`purpose` は組立が決めるので比べません。形も組立が変えますが、FAA の geometry を外した同じ源の項目は 3,384 件のうち 3,308 件で公開と同じ形になります（残りは組立の変更か、組立が残した FAA の geometry）。
+
+- 時刻：公開の一覧は時点の組み立てより前に取ったもの（最初の時点は約 2 時間前）なので、地点ごとに `aviation.statuses` の `fetchedAt` で作り直します。`--time build` で全地点を時点の `buildAt` にします。取れなかった地点（`fetchedAt` が無い、エラー）は比べません。
+- 時点：`--at` を付けなければ、`history` を読んだ範囲に入る `archive` の時点すべて（`buildAt` の 6 時間後（分けて送られた電文の窓）が、読み終えた最後の日の翌日 00:00 以前）。`--at` はその時刻に表示されていた時点。読んだ範囲を越える時刻は止まります。`done` は見ません。
+- 片方にしか無い通報の理由（最初に当たったもの）：
+  - 公開だけ：`not-notam`（NOTAM の番号・見出しでない。SNOWTAM など）、`removed`（行では NOTAMR・NOTAMC か同じ番号の再発行で外れた）、`ended`・`est-ended`・`notamc-ended`（行では終わりを過ぎた。EST は `estAfterEnd=end` のとき、NOTAMC は 72 時間）、`issued-later`（行では P より後の発行）、`multipart`（行では部の番号の付け方が違う）、`row-skipped:<理由>`（行はあるが変換しなかった。`letterless`・`header` など）、`other-location`（行は別の地点の分で、その A) がこの地点も挙げる）、`before-history`（取り込みの最初の日より前の発行）、`missing-day`（読めなかった日の発行）、`qkkkk`（チェックリスト）、`not-in-rows`（行に無い。国内の区分か、検索に無い通報）。
+  - 作り直しだけ：`multipart`、`notamc`（NOTAMC）、`letterless`（文字の無い番号。`letterless=keep` のとき）、`est-past`（EST を過ぎて残した）、`not-started`（B) がまだ来ていない）、`recent`（取る前 2 時間以内の発行）、`qkkkk`、`other-location`、`other`。
+  - 同じ地点に同じ本文が別の番号である組は `otherId` に数えます。
+- 両方にある通報：欄ごとの違う数（本文は空白だけの違い `text-whitespace` と `text` に分ける）と例（本文は最初に違う所の前後）。形は同じ数と、違いの理由（`archive-provider`：公開が FAA の geometry を残している、`archive-only`・`replay-only`：片方にだけ形がある、`kinds`：形の種類が違う、`points`：座標・半径が違う）。
+- 選び方：`--rule 名前=値` で比べる基の選び方を、`--try 名前=値[,名前=値]` でもう一組を足します（何度でも）。`--try all` は値の決まった項目（`estAfterEnd`・`multipart`・`letterless`）のほかの値を一つずつ足します。`ranking` は全時点を通じて違う通報の数（片方だけ＋別の番号＋本文・時刻の違い。形は入れない）の少ない順。
+
+```sh
+git fetch origin history archive
+git worktree add ../history origin/history && git worktree add ../archive origin/archive
+node --no-warnings --experimental-transform-types --import ./runtime/register.mjs \
+  history/replay-overlap.mjs --history ../history --archive ../archive --try all [--examples 5] > overlap.json
+```
+
+出すのは 1 つの JSON（`history`：最初の日・読んだ範囲・読めなかった日、`rules`：今の `RULES`、`points`：時点ごと・選び方ごとの比較、`ranking`）。進み具合は標準エラーに出ます。手元で 24 万行を読んで選び方 4 組の索引を作るのに約 13 秒、1 時点の比較に約 6 秒でした。
+
 ### 過去の時点のスナップショット（`history-view` ブランチ）
 
 公開データの記録より前の時刻を画面で開けるように、過去の時点ごとの航空の通報を、公開のスナップショットと同じ形で `history-view` ブランチに記録します。記録の形式は `archive` ブランチと同じです（上記「公開データの記録」。読み手は `base` を `…/history-view/v1/` に変えるだけ）。組立（`compileAviationNotice`）は非公開の側にしかないので、次の 3 段に分けます。
@@ -199,7 +221,7 @@ node --no-warnings --experimental-transform-types --import ./runtime/register.mj
 順番（運用）：
 
 1. `history` の取り込みが終わる（`v1/state.json` の `done` が `true`）。
-2. 再現した時点と `archive` の最初の時点を比べ、違いに納得する。`history-compiled` はそれまで push しない（push した時点から記録が始まる）。
+2. 再現した時点と `archive` の最初の時点を比べ（上記 `history/replay-overlap.mjs`）、違いに納得する。`history-compiled` はそれまで push しない（push した時点から記録が始まる）。
 3. 出す → 組み立てる → `history-compiled` を push → 記録（下の手順）。
 4. 全部記録し終えたら `history-view.yml` の定期実行を外す。
 
