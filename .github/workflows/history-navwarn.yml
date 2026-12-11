@@ -131,3 +131,9 @@ jobs:
         run: |
           echo "::error::The days read could not be committed to history-navwarn; the workflow is switched off until someone looks (enable it again in the Actions tab)."
           gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/disable"
+      # Stopped for good: a failed run, so that someone hears of it.
+      - name: Fail while the backfill waits for a person
+        if: ${{ success() && steps.read.outputs.held == 'true' }}
+        run: |
+          echo "::error::The past China MSA warnings stopped after 8 stops in a row and wait for a person; see the README of notam-collector (past China navigational warnings)."
+          exit 1

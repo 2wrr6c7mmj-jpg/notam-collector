@@ -951,7 +951,7 @@ test('a day of articles without bodies goes past once a person lets it pass, and
     (await import('../history/cn-backfill.mjs')).writeState(dir, state);
   };
   // A day already written, or not a day: a stop that says so.
-  for (const bad of ['2024-12-03', '12/02']) {
+  for (const bad of ['2024-12-03', '2024-12-01', '12/02']) {
     await write((st) => { st.unread.passDay = bad; });
     r = await backfill({...opts, search: quiet(fetcher, clock)});
     assert.match(r.stopped, /unread\.passDay is/);
@@ -962,11 +962,11 @@ test('a day of articles without bodies goes past once a person lets it pass, and
   assert.equal(read(dir, '2024-12-02').filter((x) => x.status === 'no-body').length, 22);
 });
 
-test('articles of one day stored as unreachable do not count as unread', async () => {
+test('articles of one day stored as unreachable count as unread: the backfill stops until a person lets the day pass', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
   const rows = [];
   for (let i = 0; i < 10; i++) rows.push(row(`n${i}`, '2024-12-03', i));
-  // 22 articles of one bureau's day that answer 503 for good, between articles that read.
+  // 22 articles of an old day that answer 503 for good, between articles that read.
   const bad = Array.from({length: 22}, (_, i) => `b${i}`);
   for (const [i, b] of bad.entries()) rows.push(row(b, '2024-12-02', 20 + i), row(`ok${i}`, '2024-12-02', 60 + i));
   rows.push(row('o1', '2024-12-01', 99), row('old', '2024-11-30', 0));
@@ -974,6 +974,18 @@ test('articles of one day stored as unreachable do not count as unread', async (
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
   const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01'};
   let r;
+  for (let i = 0; i < 40; i++) {
+    r = await backfill({...opts, search: quiet(s.fetcher, clock)});
+    if (r.state.stopped?.unread || waitAfterStop(r.state.stopped) === Infinity) break;
+    clock.t += Math.max(waitAfterStop(r.state.stopped), 60000);
+  }
+  assert.match(r.stopped, /day 2024-12-02, at .*unreachable/);
+  assert.equal(read(dir, '2024-12-02'), null);
+  const state = readState(dir);
+  state.unread.passDay = '2024-12-02';
+  state.unread.stops = 0;
+  state.stopped = null;
+  (await import('../history/cn-backfill.mjs')).writeState(dir, state);
   for (let i = 0; i < 40 && !(r?.state.done); i++) {
     r = await backfill({...opts, search: quiet(s.fetcher, clock)});
     if (waitAfterStop(r.state.stopped) === Infinity) break;
@@ -981,6 +993,19 @@ test('articles of one day stored as unreachable do not count as unread', async (
   }
   assert.equal(r.state.done, true, r.stopped);
   assert.equal(read(dir, '2024-12-02').filter((x) => x.status === 'unreachable').length, bad.length);
+});
+
+test('a gone page that answers something else when read again keeps its first answer', async () => {
+  for (const second of [410, 502, {status: 302, location: 'https://www.msa.gov.cn/elsewhere.html'}]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    let first = true;
+    const rows = [row('a2', '2024-12-02', 2), row('flap', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+    const {fetcher} = site({[SH.url]: rows}, {articles: {flap: () => (first ? ((first = false), 404) : second)}});
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
+    assert.equal(r.state.done, true, `${JSON.stringify(second)}: ${r.stopped}`);
+    assert.deepEqual(read(dir, '2024-12-02').map((x) => x.status), ['read', 'http-404']);
+  }
 });
 
 test('a page gone for a moment is read again at the end of its day', async () => {

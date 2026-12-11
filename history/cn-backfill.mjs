@@ -214,7 +214,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   }
   try {
     const pass = state.unread.passDay;
-    if (pass !== undefined && !(DAY.test(String(pass)) && pass <= state.next)) throw new Error(`unread.passDay is ${JSON.stringify(pass)}: it has to be a day not yet written (${state.next} or older)`);
+    if (pass !== undefined && pass !== state.next) throw new Error(`unread.passDay is ${JSON.stringify(pass)}: it has to be the day the backfill stopped at, ${state.next}`);
     const robots = await search.get(`${BASE}/robots.txt`, {missingOk: true});
     if (robots !== null) {
       for (const p of ['/html/cnmsa/hxaq/article/', '/0123456789abcdef.jhtml', ...sources.flatMap((s) => [new URL(s.url).pathname, new URL(pageUrl(s.url, 2)).pathname])]) {
@@ -320,12 +320,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       if (late > LATE_LIMIT) throw new Error(`${late} rows of ${day} came after their own day was written; a list is being read again`);
       const rows = [];
       // Whether each article was read (r) or not (x), added to the window
-      // once the day is written. 404 and 410 count as not read. Articles
-      // stored as unreachable passed their own checks and do not count; nor
-      // does any article of a day a person has looked at and let pass
-      // (unread.passDay).
+      // once the day is written. 404, 410 and unreachable count as not read,
+      // except on a day a person has looked at and let pass (unread.passDay).
       const passDay = state.unread.passDay === day;
-      const mark = (row) => (row.status === 'read' ? 'r' : passDay || row.status === 'unreachable' ? '.' : 'x');
+      const mark = (row) => (row.status === 'read' ? 'r' : passDay ? '.' : 'x');
       let marks = '';
       // The first failure of an article this day, and failures in a row: the
       // day's other articles are read on, so that its failing articles count
@@ -413,8 +411,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           else state.lastRead = {bureau: p.bureau, url: p.url, title: p.title, date: p.date, raw: p.raw};
           rows[i] = {...again, ...(row.late ? {late: true} : {}), readAt: new Date(now()).toISOString()};
         } catch (e) {
+          // Any other answer keeps the first one.
           if (e instanceof Refused) throw e;
-          if (!(e instanceof Final && e.status === Number(row.status.slice(5)))) throw e;
         }
       }
       marks = rows.filter((r) => r.status !== 'attachment').map(mark).join('');
@@ -486,5 +484,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(lines.join('\n'));
   if (a.summary) appendFileSync(a.summary, lines.join('\n\n') + '\n');
   if (r.stopped) console.log(`::warning::${r.stopped}`);
-  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\n`);
+  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\nheld=${waitAfterStop(s.stopped) === Infinity ? 'true' : 'false'}\n`);
 }
