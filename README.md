@@ -180,7 +180,7 @@ node --no-warnings --experimental-transform-types --import ./runtime/register.mj
 
 | 段 | どこで | すること |
 | --- | --- | --- |
-| 1 出す | 公開の Actions（`history-replay-src.yml`、手で起動） | 各時点 P で `replayAt` を動かし、源の項目を `srcHash` で初めて見たときだけ、P の日（UTC）のファイルに書く（`history/replay-emit.mjs`）。時点を 30 日ずつの組に分け、1 組 1 ジョブ（同時に 4 本まで）。どのジョブも計画のときの `history` の同じコミットを読む。最後に、全部の組がそろい同じコミットから書かれたことを確かめ、`replay-src.json`（`history` のコミット、2 時間ごと、各ファイルの sha256 と行数）を足す（`history/replay-seal.mjs`）。結果は artifact `replay-src`（`YYYY/MM/DD.ndjson`、組ごとの `emit-<日>.json`、`replay-src.json`。7 日で消える）。push はしない |
+| 1 出す | 公開の Actions（`history-replay-src.yml`、手で起動） | 各時点 P で `replayAt` を動かし、源の項目を `srcHash` で初めて見たときだけ、P の日（UTC）のファイルに書く（`history/replay-emit.mjs`）。時点を 30 日ずつの組に分け、1 組 1 ジョブ（同時に 4 本まで）。どのジョブも計画のときの `history` の同じコミットを読む。最後に、全部の組がそろい同じコミットから書かれたことを確かめ、`replay-src.json`（`history` のコミット、2 時間ごと、各ファイルの sha256 と行数）を足す（`history/replay-seal.mjs`）。結果は artifact `replay-src`（`YYYY/MM/DD.ndjson`、組ごとの `emit-<日>.json`、`replay-src.json`。7 日で消える）。組ごとの artifact は 1 日で消えるので、最後の確かめだけが落ちたときは 1 日以内にそのジョブを再実行する。push はしない |
 | 2 組み立てる | 手元（非公開のクローン） | `tools/history-compile.mjs` で組み立て、その出力と `replay-src.json` を `history-compiled` ブランチ（`v1/items/YYYY/MM/DD.ndjson.gz`、`v1/manifest.json`、`v1/replay-src.json`）に手元から push する。push の前に `history/compiled.mjs` で確かめる |
 | 3 記録する | 公開の Actions（`history-view.yml`） | 各時点 P で `replayAt` を計算し直し、項目を `history-compiled` から `srcHash` で引き当て、合成のスナップショットを `archive/store.mjs` の `record()` で `history-view` の `v1/` に足す（`history/replay-record.mjs`）。古い順に、足すだけ |
 
@@ -199,7 +199,7 @@ node --no-warnings --experimental-transform-types --import ./runtime/register.mj
 順番（運用）：
 
 1. `history` の取り込みが終わる（`v1/state.json` の `done` が `true`）。
-2. C3（`archive` の最初の時点との比べ）を動かし、結果に満足する。`history-compiled` はそれまで push しない（push した時点から記録が始まる）。
+2. 再現した時点と `archive` の最初の時点を比べ、違いに納得する。`history-compiled` はそれまで push しない（push した時点から記録が始まる）。
 3. 出す → 組み立てる → `history-compiled` を push → 記録（下の手順）。
 4. 全部記録し終えたら `history-view.yml` の定期実行を外す。
 
@@ -237,7 +237,7 @@ git push origin history-compiled
 # 3 記録する：Actions の画面で「Record past points into the history-view branch」を Run workflow（以後は自分で次を起動する）
 ```
 
-作り直すのは、同じ `history` のコミットと同じ組立の版で出し直したときだけです（上記「`v1/` の中で組立の版と行は変えない」。違えば記録が止まります）。
+作り直すのは、同じ `history` のコミットと同じ組立の版で出し直したときだけです（上記「`v1/` の中で組立の版と行は変えない」。違えば記録が止まります）。まだ1点も記録していないうちは、組立の版が違っても作り直して構いません。
 
 手元で一部だけ試すときは、`history` の作業コピー（git のクローン。`done` が `true`）から出し、封をして、空のディレクトリに `--from <日> --to <日>` で記録します。
 
