@@ -414,6 +414,73 @@ test('when more than a page of rows is removed above the last page read, the lis
   let r;
   for (let i = 0; i < 10 && !(r?.state.done); i++) r = await backfill({...opts, search: quiet(fetcher, clock)});
   assert.equal(r.state.done, true);
-  const all = days('2024-12-01', '2025-03-31').flatMap((d) => read(dir, d) || []);
+  const all = days('2024-12-01', '2025-03-31').flatMap((d) => (read(dir, d) || []).map((x) => ({...x, day: d})));
   assert.deepEqual(ids(all).sort(), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8']);
+  // Each row in the file of its own day.
+  assert.ok(all.every((x) => !x.late && x.listDate === x.day), JSON.stringify(all.map((x) => [ids([x])[0], x.day, x.listDate, x.late])));
+});
+
+test('when the removed rows reach past the start of the range, the rows moved up are still read', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const shRows = [row('r8', '2025-03-31', 8), row('r7', '2025-03-30', 7), row('r6', '2025-03-29', 6), row('r5', '2025-01-20', 5), row('r4', '2025-01-10', 4), row('r3', '2024-11-20', 3), row('r2', '2024-11-19', 2), row('r1', '2024-11-18', 1)];
+  const s = site({[SH.url]: shRows});
+  let down = true;
+  const fetcher = async (url, init) => (down && url.endsWith('index_3.jhtml') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-03-31', from: '2024-12-01'};
+  await backfill({...opts, search: quiet(fetcher, clock)});
+  shRows.splice(0, 3);
+  down = false;
+  let r;
+  for (let i = 0; i < 10 && !(r?.state.done); i++) r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.done, true);
+  const all = days('2024-12-01', '2025-03-31').flatMap((d) => (read(dir, d) || []).map((x) => ({...x, day: d})));
+  assert.deepEqual(ids(all).sort(), ['r4', 'r5', 'r6', 'r7', 'r8']);
+  assert.ok(all.every((x) => !x.late && x.listDate === x.day));
+});
+
+test('more than a hundred rows added on top while stopped do not send the list back or bring rows back', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  // One list, 5 rows a day, 20 a page, from 2025-03-31 down to 2024-12-01.
+  const shRows = [];
+  for (const d of days('2024-12-01', '2025-03-31')) for (let i = 0; i < 5; i++) shRows.push(row(`k${d.replaceAll('-', '')}x${i}`, d, i));
+  shRows.push(row('old', '2024-11-30', 0));
+  const s = site({[SH.url]: shRows}, {limit: 20});
+  let down = true;
+  const fetcher = async (url, init) => (down && url.endsWith('index_15.jhtml') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-03-31', from: '2024-12-01'};
+  const first = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(first.state.lists.sh.page, 14);
+  for (let i = 0; i < 120; i++) shRows.unshift(row(`new${i}`, '2026-12-11', i));
+  down = false;
+  const {calls} = s;
+  const before = calls.length;
+  let r;
+  for (let i = 0; i < 10 && !(r?.state.done); i++) r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.done, true);
+  const all = days('2024-12-01', '2025-03-31').flatMap((d) => (read(dir, d) || []).map((x) => ({...x, day: d})));
+  assert.equal(all.length, shRows.length - 120 - 1);
+  assert.equal(new Set(all.map((x) => x.url)).size, all.length);
+  assert.ok(all.every((x) => !x.late && x.listDate === x.day));
+  assert.ok(!calls.slice(before).some((u) => /index(_[1-9]|_1[0-3])?\.jhtml$/.test(u)));
+});
+
+test('articles of a day cut short are counted once when the day is read again', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = Array.from({length: 13}, (_, i) => row(`e${i}`, '2024-12-02', i)).concat([row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)]);
+  const empty = {status: 200, body: '<html><head><meta name="PubDate" content="2024-12-02 10:00"></head><body></body></html>'};
+  const s = site({[SH.url]: rows}, {limit: 40, articles: Object.fromEntries(rows.slice(0, 12).map((r) => [r.id, empty]))});
+  let down = true;
+  const fetcher = async (url, init) => (down && url.endsWith('/e12.html') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  const first = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.match(first.stopped, /^failed: .*500/);
+  assert.equal(first.state.unread.window, '');
+  down = false;
+  const again = await backfill({...opts, search: quiet(fetcher, clock), retry: true});
+  assert.equal(again.stopped, null);
+  assert.equal(again.state.done, true);
+  assert.equal(again.state.unread.window, 'xxxxxxxxxxxxrr');
 });

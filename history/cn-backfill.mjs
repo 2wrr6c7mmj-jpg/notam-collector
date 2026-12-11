@@ -40,6 +40,8 @@ export const UNREAD_WINDOW = 40;
 export const UNREAD_LIMIT = 20;
 /** The page kept with a row whose body was not read, to read it again later. */
 export const KEEP_HTML = 60000;
+/** Pages a list may go back in one run looking for a row read before. */
+export const MAX_BACK = 10;
 /** After a stop, runs wait 3 h, doubling to 24 h (at least 24 h after a refusal); after MAX_STOPS stops in a row the backfill stays stopped. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
@@ -175,7 +177,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   // A list's last page is read again before the next one when it was read in
   // an earlier run or more than REREAD_MS ago: rows removed above it would
   // otherwise move a row up past it.
-  const fresh = {};
+  const fresh = {}, backs = {};
   // An article that turned the reader away: if the bureau's first list page
   // still reads, the answer is the article's own and is stored; if not, the
   // site is turning the reader away and the run stops.
@@ -217,9 +219,19 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
             if (size && n > size.pages) { list.finished = true; break; }
             throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
           }
-          // A page read again with none of the list's recent rows on it: rows
-          // were removed above it and some moved up past it, so go back one.
-          const back = n === list.page && n > 1 && list.seen?.length && !rows.some((r) => list.seen.includes(r.url));
+          // A page read again whose rows are all older than any row read in the
+          // list, none of them seen: rows were removed above it and some moved
+          // up past it, so go back a page before going on. (Rows added on top
+          // move rows down instead, which are no older than the oldest read.)
+          const known = (r) => list.seen?.includes(r.url) || state.recent[r.url] || state.pending.some((p) => p.url === r.url);
+          if (n === list.page && n > 1 && list.oldest && rows.every((r) => r.date && r.date < list.oldest && !known(r))) {
+            backs[source.id] = (backs[source.id] || 0) + 1;
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages without finding a row read before`);
+            list.page = n - 1;
+            delete fresh[source.id];
+            writeState(dir, state);
+            continue;
+          }
           const pending = new Set(state.pending.map((p) => p.url));
           const seen = new Set(list.seen || []);
           for (const r of rows) {
@@ -236,8 +248,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           const dates = rows.map((r) => r.date).filter(Boolean).sort();
           if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
           list.seen = [...new Set([...rows.map((r) => r.url), ...(list.seen || [])])].slice(0, SEEN_URLS);
-          list.page = back ? n - 1 : n;
-          if (back) delete fresh[source.id];
+          list.page = n;
           const oldest = dates[0];
           if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
           writeState(dir, state);
@@ -246,6 +257,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       // Every list is past the day: write it.
       const take = state.pending.filter((p) => p.date >= day);
       const rows = [];
+      // Whether each article was read, added to the window once the day is written.
+      let marks = '';
       for (const p of take) {
         const source = sources.find((s) => s.id === p.bureau);
         const base = {bureau: p.bureau, url: p.url, listTitle: p.title, listDate: p.raw};
@@ -267,10 +280,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           if (html && ['no-body', 'parse-error', 'not-article'].includes(row.status)) row.html = String(html).slice(0, KEEP_HTML);
         }
         if (!['attachment', 'http-404', 'http-410'].includes(row.status)) {
-          const w = (state.unread.window + (row.status === 'read' ? 'r' : 'x')).slice(-UNREAD_WINDOW);
-          state.unread.window = w;
+          marks += row.status === 'read' ? 'r' : 'x';
+          const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
           const bad = w.split('x').length - 1;
-          if (w.length === UNREAD_WINDOW && bad <= 2) state.unread.stops = 0;
           if (bad >= UNREAD_LIMIT) throw new Unread(`${bad} of the last ${w.length} articles were not read (at ${p.url}, ${row.status}); the parser or the site needs a look`);
         }
         if (p.date > day) row.late = true;
@@ -290,6 +302,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       const keep = addDays(day, RECENT_DAYS);
       for (const [u, d] of Object.entries(state.recent)) if (d > keep) delete state.recent[u];
       state.pending = state.pending.filter((p) => p.date < day);
+      const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
+      state.unread.window = w;
+      if (w.length === UNREAD_WINDOW && w.split('x').length - 1 <= 2) state.unread.stops = 0;
       state.next = addDays(day, -1);
       state.stopped = null;
       state.updatedAt = new Date(now()).toISOString();
