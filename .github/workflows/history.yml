@@ -5,12 +5,18 @@ run-name: history-${{ github.event_name }}
 # (history/xnotam.mjs; README "Past NOTAMs"). Each run reads days oldest first
 # for 40 minutes, one request every 5 seconds, commits the day files to the
 # history branch (append only), and starts the next run while days remain.
-# The schedule restarts the chain when it breaks. After a stop (the source
-# refused or kept failing) runs wait 3 h, doubling to 24 h (24 h after a
-# refusal), and after 8 stops in a row stay stopped (README). A manual run with
+# After a stop (the source refused or kept failing) the backfill waits 3 h,
+# doubling to 24 h (24 h after a refusal): a run sleeps through up to 270
+# minutes of that wait, then reads or hands over, so the chain goes on without
+# the schedule (GitHub drops most scheduled runs of this repository; none of
+# this workflow's started on 2026-12-11). The schedule restarts the chain when
+# it breaks. After 8 stops in a row the backfill stays stopped (README). A manual run with
 # the input retry reads at once, within that wait. Once the end day
 # is read, runs find nothing to do; the schedule can then be removed.
-# Stop: set the repository variable NOTAM_HISTORY to "off" (README).
+# Stop: set the repository variable NOTAM_HISTORY to "off" and cancel the
+# running run, which may be sleeping and would read when it wakes (README).
+# Before a manual run with retry, cancel a sleeping run: GitHub cancels a
+# pending run when the running one starts the next.
 on:
   schedule:
     - cron: '17 1-23/3 * * *'
@@ -30,7 +36,8 @@ jobs:
   backfill:
     if: github.ref == 'refs/heads/main' && vars.NOTAM_HISTORY != 'off'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Up to 270 minutes of waiting after a stop, then 40 minutes of reading.
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,7 +70,7 @@ jobs:
         id: read
         env:
           RETRY: ${{ inputs.retry && 'true' || 'false' }}
-        run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --retry "$RETRY" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+        run: node history/backfill.mjs --dir "$HISTORY_DIR" --minutes 40 --wait-max 270 --retry "$RETRY" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
       # Day files may only be added; only the state and the README may change.
       - name: Stage, and stop unless every other change is a new day file
         id: stage
@@ -108,11 +115,10 @@ jobs:
           git commit -q -m "Past NOTAMs up to ${next}"
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:history
           echo "Pushed $(git rev-parse --short HEAD) to history."
-      # Only after a run that read days and left more to read (its time was
-      # spent, or it failed after reading days: then once). A refusal, or a
-      # failure with no day read, waits for the schedule.
+      # After every run that left days to read, a stop included (the next run
+      # sleeps the wait), until 8 stops in a row (backfill.mjs gives more=false).
       - name: Start the next run
-        if: ${{ success() && steps.read.outputs.more == 'true' && steps.read.outputs.days != '0' && vars.NOTAM_HISTORY != 'off' }}
+        if: ${{ success() && steps.read.outputs.more == 'true' && vars.NOTAM_HISTORY != 'off' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history.yml/dispatches" -f ref=main

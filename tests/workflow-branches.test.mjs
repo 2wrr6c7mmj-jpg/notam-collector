@@ -214,9 +214,13 @@ test('the history job: first run starts the branch, later runs add day files onl
   assert.notEqual(runStep(checkout, {base: path.join(base, 'nowhere'), cwd: ROOT}).status, 0);
 });
 
-test('the history job hands over only after a run that read days and left more', () => {
+test('the history job hands over while days are left, and its timeout covers the wait and the reading', () => {
   const yml = readFileSync(path.join(ROOT, '.github/workflows/history.yml'), 'utf8');
-  assert.match(yml, /- name: Start the next run\n(?:\s+#.*\n)*\s+if: \$\{\{ success\(\) && steps\.read\.outputs\.more == 'true' && steps\.read\.outputs\.days != '0' && vars\.NOTAM_HISTORY != 'off' \}\}/);
+  const timeout = Number(yml.match(/timeout-minutes: (\d+)/)[1]);
+  const minutes = Number(yml.match(/--minutes (\d+)/)[1]), waitMax = Number(yml.match(/--wait-max (\d+)/)[1]);
+  assert.ok(timeout >= waitMax + minutes + 20, `${timeout} < ${waitMax} + ${minutes} + 20`);
+  assert.ok(timeout <= 360, 'the job limit is 6 hours');
+  assert.match(yml, /- name: Start the next run\n(?:\s+#.*\n)*\s+if: \$\{\{ success\(\) && steps\.read\.outputs\.more == 'true' && vars\.NOTAM_HISTORY != 'off' \}\}/);
   assert.match(yml, /if: github\.ref == 'refs\/heads\/main' && vars\.NOTAM_HISTORY != 'off'/);
   // A change the check refused is staged already: the commit runs only after the check passed.
   assert.match(yml, /- name: Stage, and stop unless every other change is a new day file\n\s+id: stage\n/);

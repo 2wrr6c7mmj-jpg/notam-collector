@@ -7,6 +7,8 @@
 //
 //   node history/backfill.mjs --dir <history checkout> [--minutes 40]
 //     [--end 2026-12-03] [--retry true] [--summary <file>] [--output <file>]
+// --wait-max <minutes>: a run within the wait after a stop sleeps up to this
+// long, then reads; every run hands over unless done or stopped for good.
 // --retry true: read now even within the wait after a stop, a refusal's
 // included (not after MAX_STOPS stops in a row).
 import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -44,8 +46,9 @@ export const STATE_PATH = 'v1/state.json';
  * in a row up to 24 h; at least 24 h after a refusal. After MAX_STOPS stops
  * in a row the backfill stays stopped until `state.stopped` is removed by
  * hand. A run that read days and then failed (not refused) may be retried at
- * once, by the next run it starts. The wait is measured with SLACK_MS to
- * spare, so the 3-hourly schedule does not add a whole period to it. */
+ * once, by the next run it starts. A run started by the schedule measures
+ * the wait with SLACK_MS to spare, so the 3-hourly schedule does not add a
+ * whole period to it; a run in a chain sleeps the whole wait. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
@@ -171,10 +174,16 @@ export async function oldestDay(search, {from = SEARCH_FROM, end = END_DAY} = {}
 /**
  * One run. Returns {days, rows, more, stopped, waiting, state}. Never throws
  * for the source's failures: they end the run with `stopped` set, so the days
- * read so far are kept. A run within the wait after a stop does nothing.
+ * read so far are kept. A run within the wait after a stop asks the source
+ * nothing: it returns at once, or in a chain sleeps first (waitMaxMs).
  */
-export async function backfill({dir, search = client(), retry = false, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
-  const started = now();
+export async function backfill({dir, search = client(), retry = false, waitMaxMs = 0, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
+  let started = now();
+  // With waitMaxMs (a chain of runs that start each other): a run within the
+  // wait after a stop sleeps up to waitMaxMs and then reads, and every run
+  // hands over to the next unless the backfill is done or stopped for good,
+  // so the chain does not depend on the schedule, which GitHub often drops.
+  const chain = waitMaxMs > 0;
   const groups = groupsOf(codes);
   const probeGroup = groups.findIndex((g) => g.includes(PROBE_CODE));
   let state = readState(dir) ?? {
@@ -185,10 +194,20 @@ export async function backfill({dir, search = client(), retry = false, now = Dat
   if (state.done) return {...out, state};
   if (state.codes.join(',') !== codes.join(',')) throw new Error('The location list changed since the backfill began; see the README before going on.');
   const wait = waitAfterStop(state.stopped);
-  if (state.stopped && !(retry && wait !== Infinity) && started - Date.parse(state.stopped.at) < wait - SLACK_MS) {
-    out.waiting = true;
-    out.stopped = wait === Infinity ? `stopped after ${state.stopped.count} stops in a row: ${state.stopped.reason}` : null;
-    return {...out, state};
+  const left = state.stopped && !(retry && wait !== Infinity) ? wait - (chain ? 0 : SLACK_MS) - (started - Date.parse(state.stopped.at)) : 0;
+  if (left > 0) {
+    if (chain && wait !== Infinity) {
+      const ms = Math.min(left, waitMaxMs);
+      await sleep(ms);
+      out.slept = ms;
+      started = now();
+    }
+    if (!chain || wait === Infinity || left > waitMaxMs) {
+      out.waiting = true;
+      out.more = chain && wait !== Infinity;
+      out.stopped = wait === Infinity ? `stopped after ${state.stopped.count} stops in a row: ${state.stopped.reason}` : null;
+      return {...out, state};
+    }
   }
   const stop = (reason, refused, retryNow) => {
     out.stopped = reason;
@@ -249,10 +268,12 @@ export async function backfill({dir, search = client(), retry = false, now = Dat
     if (state.next > end) { state.done = true; out.more = false; }
   } catch (e) {
     const refused = e instanceof Refused;
-    // A run that read days and then failed (not refused) hands over once, and
-    // that next run may read at once; when it fails too, the waits apply.
-    out.more = !refused && out.days > 0;
-    stop(`${refused ? 'refused' : 'failed'}: ${e.message}`, refused, out.more);
+    // After a run that read days and then failed (not refused), the next run
+    // may read at once; when it fails too, the waits apply. In a chain every
+    // stop hands over (the next run sleeps the wait) until MAX_STOPS.
+    const retryNow = !refused && out.days > 0;
+    stop(`${refused ? 'refused' : 'failed'}: ${e.message}`, refused, retryNow);
+    out.more = chain ? state.stopped.count < MAX_STOPS : retryNow;
   }
   writeState(dir, state);
   return {...out, state};
@@ -271,9 +292,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!DAY.test(end)) throw new Error(`Bad --end ${end}`);
   const search = client();
   if (a.retry !== undefined && !['true', 'false'].includes(a.retry)) throw new Error(`Bad --retry ${a.retry}`);
-  const r = await backfill({dir: a.dir, search, end, retry: a.retry === 'true', budgetMs: Number(a.minutes || 40) * 60000});
+  const waitMax = Number(a['wait-max'] || 0);
+  if (!(waitMax >= 0)) throw new Error(`Bad --wait-max ${a['wait-max']}`);
+  const r = await backfill({dir: a.dir, search, end, retry: a.retry === 'true', waitMaxMs: waitMax * 60000, budgetMs: Number(a.minutes || 40) * 60000});
   const s = r.state;
   const lines = [
+    ...(r.slept ? [`Slept ${Math.round(r.slept / 60000)} minutes of the wait after the stop at ${s.stopped?.at}.`] : []),
     r.waiting ? `Past NOTAMs: waiting after the last stop (${s.stopped?.at}).` : `Past NOTAMs: ${r.days} days, ${r.rows} rows read in ${search.requests} requests.`,
     `Oldest day ${s.firstDay ?? '-'}, next ${s.next ?? '-'}, end ${s.end}${s.done ? ' (done)' : ''}.`,
     ...(r.stopped ? [`Stopped: ${r.stopped}`] : []),
@@ -281,5 +305,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(lines.join('\n'));
   if (a.summary) appendFileSync(a.summary, lines.join('\n\n') + '\n');
   if (r.stopped) console.log(`::warning::${r.stopped}`);
-  if (a.output) appendFileSync(a.output, `days=${r.days}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\n`);
+  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\n`);
 }

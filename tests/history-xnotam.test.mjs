@@ -316,6 +316,43 @@ test('a skip after a stop keeps its reason; a day read before the rule is marked
   assert.equal(r.state.stopped, null, 'a skip to the end leaves no stop behind');
 });
 
+test('in a chain, a run sleeps through the wait (up to its limit) and every stop hands over until 8 in a row', async () => {
+  const dir = tmp();
+  let t = Date.parse('2026-12-11T00:00:00Z');
+  const now = () => t, slept = [];
+  const sleep = async (ms) => { slept.push(ms); t += ms; };
+  // A source that fails every time: each run stops and still hands over.
+  const failing = client({fetcher: async () => { throw new TypeError('fetch failed'); }, sleep: async () => {}, gap: 0, waits: [0, 0]});
+  const first = await backfill({dir, sleep, search: failing, now, waitMaxMs: 270 * 60000, end: '2026-12-03'});
+  assert.match(first.stopped, /fetch failed/);
+  assert.equal(first.more, true, 'a failure with no day read still hands over');
+  // The next run is within the 3 h wait: it sleeps the rest (less the slack), then reads.
+  t += 60000;
+  const second = await backfill({dir, sleep, search: failing, now, waitMaxMs: 270 * 60000, end: '2026-12-03'});
+  assert.equal(slept.at(-1), 3 * 3600000 - 60000, 'a chain sleeps the whole wait');
+  assert.equal(second.state.stopped.count, 2);
+  assert.equal(second.more, true);
+  // A wait longer than the limit: sleep the limit and hand over without reading.
+  const third = await backfill({dir, sleep, search: failing, now, waitMaxMs: 60 * 60000, end: '2026-12-03'});
+  assert.equal(slept.at(-1), 60 * 60000);
+  assert.equal(third.waiting, true);
+  assert.equal(third.more, true);
+  assert.equal(third.state.stopped.count, 2, 'no request while waiting');
+  // Stopped for good after 8: no sleep, no handover.
+  const s = readState(dir); s.stopped.count = 8; writeState(dir, s);
+  const n = slept.length;
+  const stuck = await backfill({dir, sleep, search: failing, now, waitMaxMs: 270 * 60000, end: '2026-12-03'});
+  assert.equal(stuck.more, false);
+  assert.equal(slept.length, n);
+  // Once the source answers, the chain reads to the end.
+  const s2 = readState(dir); s2.stopped.count = 3; writeState(dir, s2);
+  const src = source({oldest: '2026-11-25'});
+  const back = await backfill({dir, sleep, search: quick(src.fetcher), now, waitMaxMs: 24 * 3600000, end: '2026-12-03'});
+  assert.equal(back.state.done, true);
+  assert.equal(back.more, false);
+  assert.equal(back.state.stopped, null);
+});
+
 test('a 4xx other than a refusal is not retried', async () => {
   let n = 0;
   const c = client({fetcher: async () => { n++; return new Response('bad', {status: 400}); }, sleep: async () => {}, gap: 0, waits: [0, 0]});
