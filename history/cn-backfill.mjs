@@ -138,7 +138,8 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
           }
           throw new Final(`${first} answered ${r.status}${visited.length ? ` after ${visited.length} redirects` : ''}`, r.status, safeLocation(url, location));
         }
-        if (r.status >= 400 && r.status < 500) throw new Final(`${url} answered ${r.status}`, r.status);
+        // 408 is the server's own time running out: tried again as a 5xx is.
+        if (r.status >= 400 && r.status < 500 && r.status !== 408) throw new Final(`${url} answered ${r.status}`, r.status);
         if (r.status !== 200) throw new Error(`${url} answered ${r.status}`);
         const text = await r.text();
         if (restricted(text)) throw new Refused(`${url} answered with an access restriction page`);
@@ -161,10 +162,23 @@ export function safeLocation(url, location) {
   return `${t.origin}${/^\/[a-zA-Z0-9/_.-]{0,180}$/.test(t.pathname) ? t.pathname : '/[path omitted]'}${t.search ? ' (query omitted)' : ''}`;
 }
 
-function newState(end, from, ids) {
+/**
+ * Why a list page is not the page asked for, or null: it gives another page
+ * number, or holds other than its share of the count (a full page but the
+ * last, which holds what the count leaves for it).
+ */
+function pageOdd(html, size, n, source) {
+  if (size.curr !== n) return `${source.id} page ${n}: the page says it is page ${size.curr ?? '(none)'}`;
+  const held = listTemplateRows(html) || listRows(html, source.url).length;
+  const share = n < size.pages ? size.limit : size.count - (size.pages - 1) * size.limit;
+  if (held !== share) return `${source.id} page ${n}: ${held} rows on page ${n} of ${size.pages} of a list of ${size.count} (${size.limit} a page)`;
+  return null;
+}
+
+function newState(end, from, ids, urls) {
   return {
     source: `${BASE} 航行警告 lists of the sea and inland bureaus (rows by the day the list gives, Beijing time)`,
-    bureaus: ids, from, end, next: end,
+    bureaus: ids, urls: Object.fromEntries(urls.map((u, i) => [ids[i], u])), from, end, next: end,
     lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false, seen: []}])),
     pending: [], recent: {}, skipped: [], unread: {window: '', stops: 0}, days: {}, done: false, stopped: null,
   };
@@ -177,7 +191,7 @@ function newState(end, from, ids) {
 export async function backfill({dir, search = client(), retry = false, waitMaxMs = 0, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 240 * 60000, end = END_DAY, from = FROM_DAY, sources = bureaus()}) {
   let started = now();
   const chain = waitMaxMs > 0;
-  let state = readState(dir) ?? newState(end, from, sources.map((s) => s.id));
+  let state = readState(dir) ?? newState(end, from, sources.map((s) => s.id), sources.map((s) => s.url));
   const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false, alert: null};
   if (state.done) return {...out, alert: needsLook(state, started), state};
   // The first run counts its time without a day from its start.
@@ -188,6 +202,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   // An older state kept only the number of runs.
   for (const [u, f] of Object.entries(state.failing)) if (typeof f === 'number') state.failing[u] = {runs: f, since: new Date(started).toISOString()};
   if (state.bureaus.join(',') !== sources.map((s) => s.id).join(',')) throw new Error('The bureau list changed since the backfill began; see the README before going on.');
+  // A list read from another address would take its pages for the old ones.
+  state.urls ||= Object.fromEntries(sources.map((s) => [s.id, s.url]));
+  const moved = sources.filter((s) => state.urls[s.id] !== s.url).map((s) => s.id);
+  if (moved.length) throw new Error(`The list address of ${moved.join(', ')} changed since the backfill began; see the README before going on.`);
   const wait = waitAfterStop(state.stopped);
   const left = state.stopped && !(retry && wait !== Infinity) ? wait - (started - Date.parse(state.stopped.at)) : 0;
   if (left > 0) {
@@ -259,18 +277,26 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         while (!list.finished && !((list.past ?? list.oldest) && (list.past ?? list.oldest) < day)) {
           if (over()) { out.more = true; break run; }
           const n = list.page > 0 && !(fresh[source.id] > now() - REREAD_MS) ? list.page : list.page + 1;
-          let html, size;
-          try {
-            html = await search.get(pageUrl(source.url, n));
-            size = listSize(html);
-          } catch (e) {
-            if (e instanceof Final && e.status < 400) throw new Refused(`${e.message} (a list)`);
-            // A static list (jx-local) answers 404 past its last page: if its
-            // first page says it has fewer pages now, the list grew shorter.
-            if (!(e instanceof Final && e.status === 404 && n > 1)) throw e;
-            size = listSize(await search.get(source.url));
-            if (!(size && n > size.pages)) throw e;
+          let html, size, odd;
+          // A page that is not the page asked for, or holds other than its
+          // share of the count, is read again twice, then stops the run.
+          for (let tries = 0; ; tries++) {
+            try {
+              html = await search.get(pageUrl(source.url, n));
+              size = listSize(html);
+            } catch (e) {
+              if (e instanceof Final && e.status < 400) throw new Refused(`${e.message} (a list)`);
+              // A static list (jx-local) answers 404 past its last page: if its
+              // first page says it has fewer pages now, the list grew shorter.
+              if (!(e instanceof Final && e.status === 404 && n > 1)) throw e;
+              size = listSize(await search.get(source.url));
+              if (!(size && n > size.pages)) throw e;
+              break;
+            }
+            odd = size && n <= size.pages ? pageOdd(html, size, n, source) : null;
+            if (!odd || tries >= 2) break;
           }
+          if (odd) throw new Error(odd);
           fresh[source.id] = now();
           // Past the end of a list that has grown shorter: rows were removed
           // above, and rows not read yet may have moved up onto pages already
@@ -356,9 +382,6 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           if (size) list.count = size.count;
           // A page of rows dated before the floor says nothing of the range.
           if (dates.length && dates[dates.length - 1] >= state.from) list.past = dates[dates.length - 1];
-          // The last page holds what the count leaves for it.
-          const held = listTemplateRows(html) || rows.length;
-          if (size && n >= size.pages && held !== size.count - (size.pages - 1) * size.limit) throw new Error(`${source.id} page ${n}: ${held} rows on the last page of a list of ${size.count} (${size.limit} a page)`);
           // A list ends on its last page only: rows dated before the floor
           // do not end it.
           if (size && n >= size.pages) list.finished = true;
@@ -430,8 +453,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           }
           inRow = 0;
           // Read this time: an article that only fails now and then does not
-          // add up to unreachable. (404 and 410 are read again below.)
-          if (!['unreachable', 'http-404', 'http-410'].includes(row.status)) delete state.failing[p.url];
+          // add up to unreachable. (Answers of the site are read again below.)
+          if (!(row.status === 'unreachable' || row.status.startsWith('http-') || row.status === 'not-article')) delete state.failing[p.url];
           // A page that is gone stays gone; any other 3xx or 4xx, or a page
           // that is not an article, may be the site turning the reader away.
           const odd = (row.status.startsWith('http-') && !['http-404', 'http-410'].includes(row.status)) || row.status === 'not-article';
@@ -452,10 +475,11 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         rows.push(row);
       }
       if (failed) throw failed;
-      // A page gone once is read again after the rest of the day, so that a
-      // site that loses pages for a while does not leave them gone for good.
+      // An article not read for an answer of the site (gone, turned away,
+      // not an article) is read again after the rest of the day, so that a
+      // site that answers so for a while does not leave it so for good.
       for (const [i, row] of rows.entries()) {
-        if (!['http-404', 'http-410'].includes(row.status)) continue;
+        if (!(row.status.startsWith('http-') || row.status === 'not-article')) continue;
         if (over()) {
           if (failed) throw failed;
           out.more = true; break run;

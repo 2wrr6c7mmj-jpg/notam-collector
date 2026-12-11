@@ -103,6 +103,8 @@ test('the history-navwarn job hands over while days are left, and its timeout co
   assert.match(text, /- name: Commit and push \(append only\)\n\s+id: commit\n\s+if: \$\{\{ !cancelled\(\) && steps\.stage\.outcome == 'success' \}\}\n/);
   assert.match(text, /group: navwarn-history\n\s+cancel-in-progress: false/);
   assert.match(text, /actions\/workflows\/history-navwarn\.yml\/dispatches/);
+  // The dispatch is tried again before the step fails.
+  assert.match(text, /for i in 1 2 3 4; do\n\s+gh api -X POST "repos\/\$\{GITHUB_REPOSITORY\}\/actions\/workflows\/history-navwarn\.yml\/dispatches" -f ref=main && exit 0\n\s+sleep/);
 });
 
 test('a run whose days cannot be committed switches the workflow off', () => {

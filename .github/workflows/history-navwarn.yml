@@ -12,7 +12,8 @@ run-name: history-navwarn-${{ github.event_name }}
 # stops in a row the backfill stays stopped. When it needs a look (stopped
 # for good, a stop only a person can end, or no day written for 48 hours) a
 # run fails and does not hand over: the scheduled runs go on and fail, and
-# their failures reach the schedule's owner. Once done, a run switches the
+# their failures reach the schedule's owner (GitHub drops many scheduled
+# runs here, so this can take most of a day). Once done, a run switches the
 # workflow off. A manual run with retry reads
 # at once, within that wait. Stop: set the repository variable NAVWARN_HISTORY
 # to "off" and cancel the running run.
@@ -125,7 +126,14 @@ jobs:
         if: ${{ success() && steps.read.outputs.more == 'true' && vars.NAVWARN_HISTORY != 'off' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/dispatches" -f ref=main
+        # A run the chain started is heard by no one when it fails: try again
+        # before leaving the next run to the schedule.
+        run: |
+          for i in 1 2 3 4; do
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/dispatches" -f ref=main && exit 0
+            sleep $((i * 20))
+          done
+          exit 1
       # The state is only saved by the commit, so a run that cannot commit
       # would be read again by every scheduled run: switch the workflow off.
       # Only a run whose failure reaches someone does: a run the chain started

@@ -34,7 +34,7 @@ export function listSize(html) {
     return v.length === 1 ? v[0] : null;
   };
   const count = one('count'), limit = one('limit');
-  return count !== null && limit ? {count, limit, pages: Math.max(1, Math.ceil(count / limit))} : null;
+  return count !== null && limit ? {count, limit, pages: Math.max(1, Math.ceil(count / limit)), curr: one('curr')} : null;
 }
 
 /** The opening tag of a row of the site's list template. */

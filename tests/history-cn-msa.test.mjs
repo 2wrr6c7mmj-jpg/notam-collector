@@ -21,7 +21,7 @@ test('every MSA list the collector reads is read, the inland ones too', () => {
 
 test('a real list page (Shanghai, page 115 on 2026-12-11) gives 20 dated rows, newest first', () => {
   const html = fixture('sh-list-115.html');
-  assert.deepEqual(listSize(html), {count: 7845, limit: 20, pages: 393});
+  assert.deepEqual(listSize(html), {count: 7845, limit: 20, pages: 393, curr: 115});
   const rows = listRows(html, SH.url);
   assert.equal(rows.length, 20);
   assert.ok(rows.every((r) => /^https:\/\/www\.msa\.gov\.cn\/html\/cnmsa\/hxaq\/article\/2024\//.test(r.url) && r.date));
@@ -273,7 +273,7 @@ test('a last page that holds other than the count leaves it stops the run', asyn
   };
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
   const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-11-01'});
-  assert.match(r.stopped, /sh page 2: 2 rows on the last page of a list of 3/);
+  assert.match(r.stopped, /sh page 2: 2 rows on page 2 of 2 of a list of 3/);
   assert.equal(r.state.lists.sh.finished, false);
 });
 
@@ -1447,4 +1447,71 @@ test('undated rows set aside ask for a look until a person has seen them', async
   writeState(dir, state);
   r = await backfill({...opts, search: quiet(fetcher, clock)});
   assert.equal(r.alert, null);
+});
+
+{
+  const shRows = [row('a6', '2024-12-06', 6), row('a5', '2024-12-05', 5), row('a4', '2024-12-04', 4), row('a3', '2024-12-03', 3), row('a2', '2024-12-02', 2), row('a1', '2024-12-01', 1)];
+  const lnRows = [row('b1', '2024-11-29', 11)];
+  const ids = (dir) => ['2024-12-06', '2024-12-05', '2024-12-04', '2024-12-03', '2024-12-02', '2024-12-01'].flatMap((d) => (read(dir, d) || []).map((x) => x.url.match(/(\w+)\.html$/)[1]));
+  const page2 = SH.url.replace(/index\.jhtml$/, 'index_2.jhtml');
+  const run = async (times, answer) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    const s = site({[SH.url]: shRows, [LN.url]: lnRows});
+    let left = times, asked = 0;
+    const fetcher = async (url, init) => {
+      if (url !== page2) return s.fetcher(url, init);
+      asked++;
+      if (left-- <= 0) return s.fetcher(url, init);
+      return answer(s, init);
+    };
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH, LN], end: '2024-12-06', from: '2024-12-01'});
+    return {r, dir, asked};
+  };
+  const earlier = (s, init) => s.fetcher(SH.url, init);
+  const short = async (s, init) => {
+    const res = await s.fetcher(page2, init);
+    const body = (await res.text()).replace(/<li>[\s\S]*?<\/li>/, '');
+    return {...res, text: async () => body};
+  };
+  for (const [name, answer, why] of [['the page before it', earlier, /sh page 2: the page says it is page 1/], ['fewer rows than its share', short, /sh page 2: 1 rows on page 2 of 3 of a list of 6/]]) {
+    test(`a list page that answers with ${name} is read again, and stops the run while it stays so`, async () => {
+      const once = await run(1, answer);
+      assert.equal(once.r.stopped, null);
+      assert.equal(once.r.state.done, true);
+      assert.deepEqual(ids(once.dir), ['a6', 'a5', 'a4', 'a3', 'a2', 'a1']);
+      const always = await run(Infinity, answer);
+      assert.match(always.r.stopped, why);
+      assert.equal(always.asked, 3);
+      assert.equal(read(always.dir, '2024-12-04'), null);
+    });
+  }
+}
+
+for (const [name, answer] of [['a 408', {status: 408}], ['a page that is not an article', {status: 200, body: '<html><head><title>请稍候</title></head><body>正在验证</body></html>'}]]) {
+  test(`${name} for an article once is read again after the day, and the article is stored as read`, async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    const lists = {[SH.url]: [row('a2', '2024-12-02', 2), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)]};
+    let left = 1;
+    const {fetcher} = site(lists, {articles: {a1: () => (left-- > 0 ? answer : null)}});
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    // A 408 is tried again in the run, as a 5xx is (a moment later here).
+    const search = client({fetcher: async (...a) => { clock.t += 1000; return fetcher(...a); }, sleep: async (ms) => { clock.t += ms; }, now: () => clock.t, gap: 0, waits: [1000]});
+    const r = await backfill({dir, search, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
+    assert.equal(r.stopped, null);
+    assert.equal(read(dir, '2024-12-01')[0].status, 'read');
+  });
+}
+
+test('a list read from another address than the backfill began with stops the run', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  // The first run stops at an article that does not answer, before the end.
+  const {fetcher} = site({[SH.url]: [row('a1', '2024-12-01', 1)]}, {articles: {a1: 500}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, retry: true, end: '2024-12-02', from: '2024-12-01'};
+  const first = await backfill({...opts, sources: [SH]});
+  assert.ok(first.stopped && !first.state.done);
+  assert.deepEqual(readState(dir).urls, {sh: SH.url});
+  await assert.rejects(backfill({...opts, sources: [{...SH, url: SH.url.replace('index.jhtml', 'other/index.jhtml')}]}), /list address of sh changed/);
+  await assert.doesNotReject(backfill({...opts, sources: [SH]}));
 });
