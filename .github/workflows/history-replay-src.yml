@@ -1,0 +1,124 @@
+name: Write the source items of past points
+run-name: history-replay-src
+# Step 1 of the past points as snapshots (README "Past points as snapshots"):
+# for every point of the replay (odd UTC hours, every 2 h unless `every` says
+# otherwise) before the archive's first point, the collector's aviation items
+# at that point (history/replay-emit.mjs), each written once, the first time
+# it is seen, into the file of that UTC day. The points are split into chunks
+# of whole days, one job each, all on the same commit of the history branch.
+# The result is one artifact, replay-src (YYYY/MM/DD.ndjson and one
+# emit-<day>.json per chunk), the input of the private compiler; it is taken
+# by hand through the REST API and kept 7 days. Nothing is pushed.
+# Run by hand only, once the history branch is read to its end.
+on:
+  workflow_dispatch:
+    inputs:
+      every:
+        description: 'Hours between points'
+        type: choice
+        options: ['2', '6']
+        default: '2'
+      chunk_days:
+        description: 'Days a job writes (about 8 minutes for 30 days at 2 h)'
+        type: string
+        default: '30'
+permissions:
+  contents: read
+concurrency:
+  group: notam-history-replay-src
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      chunks: ${{ steps.plan.outputs.chunks }}
+      until: ${{ steps.plan.outputs.until }}
+      history: ${{ steps.read.outputs.history }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The state of the history branch (its commit is the one every job reads)
+      # and the archive's first point. Either branch missing stops the run.
+      - name: Read the history state and the archive's first point
+        id: read
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          for branch in history archive; do
+            found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" "$branch" || found=$?
+            if [ "$found" != 0 ]; then echo "::error::No ${branch} branch, or the branches cannot be listed."; exit 1; fi
+            git clone -q --depth 1 --filter=blob:none --no-checkout --branch "$branch" --single-branch "$url" "$RUNNER_TEMP/$branch"
+          done
+          git -C "$RUNNER_TEMP/history" sparse-checkout set --no-cone /v1/state.json
+          git -C "$RUNNER_TEMP/history" checkout -q history
+          git -C "$RUNNER_TEMP/archive" sparse-checkout set --no-cone /v1/latest.json
+          git -C "$RUNNER_TEMP/archive" checkout -q archive
+          echo "history=$(git -C "$RUNNER_TEMP/history" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Plan the chunks
+        id: plan
+        env:
+          EVERY: ${{ inputs.every }}
+          CHUNK_DAYS: ${{ inputs.chunk_days }}
+        run: |
+          set -eo pipefail
+          node history/replay-plan.mjs --state "$RUNNER_TEMP/history/v1/state.json" --archive-latest "$RUNNER_TEMP/archive/v1/latest.json" \
+            --every "$EVERY" --chunk-days "$CHUNK_DAYS" --output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+  emit:
+    needs: plan
+    runs-on: ubuntu-24.04
+    # 30 days at 2 h take about 8 minutes, and reading the rows 10 seconds.
+    timeout-minutes: 60
+    strategy:
+      # One chunk that stops (recordsAt refused the rows at a point) stops the rest.
+      fail-fast: true
+      max-parallel: 10
+      matrix:
+        chunk: ${{ fromJSON(needs.plan.outputs.chunks) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --no-package-lock
+      - name: Test the replay code
+        run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs --test tests/history-replay-*.test.mjs
+      - name: Check out the history branch at the planned commit
+        env:
+          HISTORY: ${{ needs.plan.outputs.history }}
+        run: |
+          set -e
+          git clone -q --filter=blob:none --no-checkout --branch history --single-branch "https://github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/history"
+          git -C "$RUNNER_TEMP/history" checkout -q "$HISTORY"
+      - name: Write the source items of the chunk
+        env:
+          FROM: ${{ matrix.chunk.from }}
+          TO: ${{ matrix.chunk.to }}
+          UNTIL: ${{ needs.plan.outputs.until }}
+          EVERY: ${{ inputs.every }}
+        run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/replay-emit.mjs --history "$RUNNER_TEMP/history" --from "$FROM" --to "$TO" --until "$UNTIL" --every "$EVERY" --out "$RUNNER_TEMP/replay-src"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replay-src-${{ matrix.chunk.from }}
+          path: ${{ runner.temp }}/replay-src
+          if-no-files-found: error
+          retention-days: 7
+  merge:
+    needs: emit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: replay-src
+          pattern: replay-src-*
+          delete-merged: true
+          retention-days: 7
