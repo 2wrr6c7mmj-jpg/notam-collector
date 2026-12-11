@@ -1,0 +1,83 @@
+{
+ "sh page 100": {
+  "status": 200,
+  "count": 20,
+  "first": "长江口3月14日日本籍宝育(BAOSTEEL EDUCATION)轮长320米宽54米长江口深水航道上行-沪航警184/25 2025-03-13",
+  "last": "长江口3月9日马耳他籍达飞凯尔盖朗轮深水航道上行-沪航警167/25 2025-03-08"
+ },
+ "sh page 150": {
+  "status": 200,
+  "count": 20,
+  "first": "杭州湾3月20日液化天然气船海港未来轮离洋山LNG码头-沪航警258/24 2024-03-19",
+  "last": "杭州湾海巡1660轮海巡1667轮海巡1668轮浙嵊渔工80002轮3月14日至3月25日每日0500时至1800时在金山港区进行水深测量作业-沪航警239/24 2024-03-13"
+ },
+ "sh page 200": {
+  "status": 200,
+  "count": 20,
+  "first": "长江口水深测量作业-沪航警569/23 2023-06-26",
+  "last": "长江口6月21日中国香港籍中海年华（CSB YEARS）轮长330米宽57米长江口深水航道下行——沪航警550/23 2023-06-20"
+ },
+ "sh page 250": {
+  "status": 200,
+  "count": 20,
+  "first": "杭州湾9月11日中国籍液化天然气船海港未来轮长160米宽24米离洋山盛东集装箱码头8泊出口—沪航警719/22 2022-09-10",
+  "last": "长江口9月8日新加坡籍液化天然气船传奇太阳轮（LAGENDA SURIA）长240米宽37米进口靠洋山LNG码头-沪航警701/22 2022-09-07"
+ },
+ "sh page 300": {
+  "status": 200,
+  "count": 20,
+  "first": "长江口“海巡1666”轮10月13日至20日每日0600时至1900时在南槽航道进行水深测量作业—沪航警849/21 2021-10-12",
+  "last": "长江口10月9日巴哈马籍液化天然气船极地精神轮(POLAR SPIRIT)长239米宽40米离外高桥五好沟LNG码头南槽航道下行-沪航警831/21 2021-10-08"
+ },
+ "sh page 350": {
+  "status": 200,
+  "count": 20,
+  "first": "黄浦江据报一船长46.6米在110灯浮附近沉没-沪航警0837 2020-11-17",
+  "last": "长江口11月10日振半潜1轮由振华拖14轮等3艘拖轮拖带航行南槽航道下行-沪航警0821 2020-11-09"
+ },
+ "menu": [
+  "法定主动公开内容 /9349e8456acc4748a4b5fd1496fdf46b/index.jhtml",
+  "海图改正通告 /24a774dd377c4548aa0b144c9e0d78b0.jhtml",
+  "网上咨询 /page/consultation/form.jhtml",
+  "意见征集·在线调查 /506e7b5822c248779c5bda23c9971b70/index.jhtml",
+  "航行警告 /94df14ce1110415da44e67593e76619f/index.jhtml",
+  "上海海事局 /94df14ce1110415da44e67593e76619f/index.jhtml",
+  "天津海事局 /bdba5fad6e5d48679f970fcf8efb8636/index.jhtml",
+  "辽宁海事局 /c8896863b1014c438705536a03eb46ff/index.jhtml",
+  "河北海事局 /93b73989d22045f9bc3270a6eba35180/index.jhtml",
+  "山东海事局 /36ea3354c8f84953aba082d6d989c750/index.jhtml",
+  "浙江海事局 /8e10ea74eb9e4c9690f8f891968add80/index.jhtml",
+  "福建海事局 /7b08405760384570a0fb44e9204c4b1d/index.jhtml",
+  "广东海事局 /1e478d409e854918bf12478b8a19f4a8/index.jhtml",
+  "广西海事局 /86de2fffff2c47f98359fd1f20d6508f/index.jhtml",
+  "海南海事局 /d3340711057b494b8fa09eedc4c5ead9/index.jhtml",
+  "长江海事局 /9340423406cc4507b2fb8af2492d2a3d/index.jhtml",
+  "江苏海事局 /b5b0f3c7630d4967b1e6b06208575d15/index.jhtml",
+  "深圳海事局 /325fdc0892b44313a63ee5c165be98ec/index.jhtml",
+  "连云港海事局 /fa4501f3dbe44f70bc726f27132d4e04/index.jhtml",
+  "江苏省地方海事局 /d14ed012960b4064971270459a4a0d4d/index.jhtml",
+  "上海海事局 /8dbded82f3e5413b824e51445c79726c/index.jhtml",
+  "天津海事局 /2410a8d36f58469b89b64910c40590ae/index.jhtml",
+  "辽宁海事局 /50763510c4fc4f0180edd95f3304f47e/index.jhtml",
+  "河北海事局 /f24bc59d2aa34f338a1f6efa3bed3c93/index.jhtml",
+  "山东海事局 /e8a9bf8f7a104c13bad37a6a80a85612/index.jhtml",
+  "浙江海事局 /dc8d821b39fb46908fd50924c86a7ac7/index.jhtml",
+  "福建海事局 /3d725583ac134dfcb74aa8c47b14a164/index.jhtml",
+  "广东海事局 /32fa3793394148f7b5c3ec112d2bf8af/index.jhtml",
+  "广西海事局 /8375b077b2cf4281a46b68e2ff8aa08f/index.jhtml",
+  "海南海事局 /5eb2863167464a6faaa1fca5bff0a2a9/index.jhtml",
+  "长江海事局 /fb8539bb3eef4c84b2d88046a3f0fa36/index.jhtml",
+  "江苏海事局 /bd86d1eed69d4a1f918c438f6e750071/index.jhtml",
+  "黑龙江海事局 /262e87da2376497e86418b877eb91584/index.jhtml",
+  "深圳海事局 /9a9209e87533462e8ca46a13b1709752/index.jhtml",
+  "连云港海事局 /23e8b7d1f2bd411ea9aef24f27c706c5/index.jhtml",
+  "重庆市地方海事局 /6e5e69a733ff4b64b59dd7584e28695b/index.jhtml",
+  "江苏省地方海事局 /5bf518aa3b6b46fd985e61de4155bcdc/index.jhtml",
+  "浙江省地方海事局 /b14708f904fd4916b47cfa38a5eb9925/index.jhtml",
+  "江西省地方海事局 /b10ae251a585459f8d355cc65ace002f/index.jhtml",
+  "湖北省地方海事局 /9dd3c7b175b44aae81436228dab7de1a/index.jhtml"
+ ],
+ "pagina": " s.parentNode.insertBefore(hm, s); })(); </script> <link rel=\"stylesheet\" type=\"text/css\" href=\"/assets/css/aqxx.css\"/> <link rel=\"stylesheet\" type=\"text/css\" href=\"/assets/css/nav_block.css\"/> <script type=\"text/javascript\"> var pageParam = {}; pageParam.elem = 'pagina'; pageParam.layout = ['count', 'prev', 'page', 'next', 'skip']; pageParam.theme = '#1070b1'; pageParam.first = '首页'; pageParam.last = '末页'; </script> </head> <body> <!--页头header--> <div class=\"head_wrap clear\"> <a href=\"/\"><img src=\"/assets/img/com/logo.png\" class=\"head_logo\"/></a> <div class=\"head_option\"> <ul> <li> <a href=\"https://en.msa.gov.cn\" target=\"_blank\"> English </a> <span class=\"line\"></span> </li> <li> <a href=\"https://mail.msa.gov.cn\" target=\"_blank\"> <img src=\"/assets/img/com/email.png\"/> </a> <span class=\"line\"></span> </li> <li> <img src=\"/assets/img/com/read.png\" onclick=\"aria.start()\" style=\"width: 28px; margin-top: -4px;\"/> <span class=\"line\"></span> </li> <li> <img src=\"/assets/img/com/slh.png\" style=\"width: 26px; margin-top: -4px;\" onclick=\"aria.oldFixedStart()\" clickhide=\"false\"/> </li> </ul> <div class=\"head_search_wrap\"> <form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\"> <label for=\"head_search1\"> <input type=\"radio\" name=\"head_search\" id=\"head_search1\" value=\"0\" checked=\"checked\"/> ",
+ "article 拖带作业—沪航警1024/26 2026-12-11": "拖带作业—沪航警1024/26 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 拖带作业—沪航警1024/26 来源：上海海事局 文号：沪航警1024/26 发布时间：2026-12-11 18:01 [字体： 大 中 小 ] 分享到： 沪航警1024/26，长江口，12月12日0900时稳强8轮由稳强拖3098轮等4艘拖轮拖带由宝山灯浮下行靠长兴中远海运船厂，拖带总长160米宽63米，希各航船注意。 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。",
+ "article LIGHT BUOY WITHDRAWN—SH28/26 2026-12-11": "LIGHT BUOY WITHDRAWN—SH28/26 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 LIGHT BUOY WITHDRAWN—SH28/26 来源：上海海事局 文号：SH28/26 发布时间：2026-12-11 18:01 [字体： 大 中 小 ] 分享到： SH28/26 CHANGJIANG KOU SHENG XIANG 77 WRECK CLEARANCE COMPLETED. LIGHT BUOY W254 W255 AND SHENG XIANG 77 WRECK VIRTUAL AIS MARK WITHDRAWN. SHANGHAI MSA CHINA.CANCEL SH21/26 AND SH25/26 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。"
+}
