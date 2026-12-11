@@ -767,22 +767,26 @@ test('articles that all fail while the lists read are not stored as unreachable,
   assert.ok(r.state.stopped?.count >= MAX_STOPS, JSON.stringify(r.state.stopped));
 });
 
-test('an outage of every article for longer than a day leaves no unreachable row once it ends', async () => {
+test('an outage of every article over several days leaves no unreachable row once it ends', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
   const rows = [];
   for (let d = 2; d >= 1; d--) for (let k = 0; k < 4; k++) rows.push(row(`a${d}${k}`, `2024-12-0${d}`, d * 10 + k));
   rows.push(row('old', '2024-11-30', 0));
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
-  const until = clock.t + 30 * 3600000;
+  const start = clock.t, until = clock.t + 100 * 3600000;
   const outage = () => (clock.t < until ? 503 : undefined);
+  const during = [];
   const s = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(rows.map((x) => [x.id, outage]))});
   const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
   let r;
   for (let i = 0; i < 40 && !(r?.state.done); i++) {
+    if (clock.t < until) during.push(clock.t - start);
     r = await backfill({...opts, search: quiet(s.fetcher, clock)});
     clock.t += Math.max(waitAfterStop(r.state.stopped), 60000);
   }
   assert.equal(r.state.done, true, r.state.stopped);
+  // Runs came while the outage was a day and more old, past FAIL_RUNS.
+  assert.ok(during.filter((t) => t >= 24 * 3600000).length >= 1 && during.length >= FAIL_RUNS, String(during));
   const notRead = ['2024-12-02', '2024-12-01'].flatMap((d) => read(dir, d) || []).filter((x) => x.status !== 'read');
   assert.deepEqual(notRead, []);
 });
@@ -820,6 +824,110 @@ test('a refusal while checking that the list still reads stops as a refusal, not
   const r = await backfill({...opts, search: quiet(once, clock), retry: true});
   assert.match(r.stopped, /^refused: /);
   assert.equal(read(dir, '2024-12-02'), null);
+});
+
+// A day with one article that keeps failing, its run counts and the fetcher.
+function failingDay(extra = {}) {
+  const rows = [row('a2', '2024-12-02', 2), row('bad', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const s = site({[SH.url]: rows}, {articles: {bad: 503, ...extra}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir: mkdtempSync(path.join(tmpdir(), 'cn-')), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  return {s, clock, opts};
+}
+
+test('a refusal when the last article read is read again stops as a refusal', async () => {
+  let last = false;
+  const {s, clock, opts} = failingDay({a2: () => (last ? 403 : undefined)});
+  for (let i = 1; i < FAIL_RUNS; i++) {
+    await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+    clock.t += 13 * 3600000;
+  }
+  // In the last run a2 reads, then the check of a2 meets a refusal.
+  let seen = 0;
+  const fetcher = async (url, init) => {
+    if (url.endsWith('/a2.html') && ++seen === 2) last = true;
+    return s.fetcher(url, init);
+  };
+  const r = await backfill({...opts, search: quiet(fetcher, clock), retry: true});
+  assert.match(r.stopped, /^refused: /);
+  assert.equal(read(opts.dir, '2024-12-02'), null);
+});
+
+test('with no article read yet, or the last one no longer an article, a failing article is not stored as unreachable', async () => {
+  // No article read: the day has only the failing one.
+  {
+    const rows = [row('bad', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+    const s = site({[SH.url]: rows}, {articles: {bad: 503}});
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    let r;
+    for (let i = 0; i < FAIL_RUNS + 3; i++) {
+      r = await backfill({dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01', search: quiet(s.fetcher, clock), retry: true});
+      clock.t += 13 * 3600000;
+    }
+    assert.equal(r.state.lastRead, undefined);
+    assert.match(r.stopped, /bad\.html answered 503/);
+    assert.equal(read(dir, '2024-12-02'), null);
+  }
+  // The last article read now answers a page that is not an article.
+  {
+    let broken = false;
+    const {s, clock, opts} = failingDay({a2: () => (broken ? {status: 200, body: '<html><body>维护中</body></html>'} : undefined)});
+    for (let i = 1; i < FAIL_RUNS; i++) {
+      await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+      clock.t += 13 * 3600000;
+    }
+    broken = true;
+    const r = await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+    assert.match(r.stopped, /bad\.html answered 503/);
+    assert.equal(read(opts.dir, '2024-12-02'), null);
+  }
+});
+
+test('failing articles of one day count their runs together', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const bad = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8'];
+  // Each failing article between two that read, the first one first.
+  const rows = [...bad.flatMap((b, i) => [row(b, '2024-12-02', 10 + i), row(`ok${i}`, '2024-12-02', 30 + i)]), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const s = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(bad.map((b) => [b, 503]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const start = clock.t;
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  let r;
+  for (let i = 0; i < 40 && !(r?.state.done); i++) {
+    r = await backfill({...opts, search: quiet(s.fetcher, clock)});
+    if (waitAfterStop(r.state.stopped) === Infinity) break;
+    clock.t += Math.max(waitAfterStop(r.state.stopped), 60000);
+  }
+  assert.equal(r.state.done, true, r.stopped);
+  assert.ok(clock.t - start < 60 * 3600000, `${(clock.t - start) / 3600000} hours`);
+  assert.equal(read(dir, '2024-12-02').filter((x) => x.status === 'unreachable').length, bad.length);
+});
+
+test('a day whose articles the site really removed is written while the list and other articles read', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 10; i++) rows.push(row(`n${i}`, '2024-12-03', i));
+  for (let i = 0; i < 22; i++) rows.push(row(`g${i}`, '2024-12-02', 20 + i));
+  for (let i = 0; i < 10; i++) rows.push(row(`o${i}`, '2024-12-01', 50 + i));
+  rows.push(row('old', '2024-11-30', 0));
+  const {fetcher} = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(rows.filter((x) => x.id.startsWith('g')).map((x) => [x.id, 404]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01'});
+  assert.equal(r.state.done, true, r.stopped);
+  assert.equal(read(dir, '2024-12-02').filter((x) => x.status === 'http-404').length, 22);
+});
+
+test('a state that kept only the number of failed runs still reads', async () => {
+  const {s, clock, opts} = failingDay();
+  await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+  const state = readState(opts.dir);
+  const bad = Object.keys(state.failing)[0];
+  state.failing[bad] = 1;
+  (await import('../history/cn-backfill.mjs')).writeState(opts.dir, state);
+  const r = await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+  assert.match(r.stopped, /bad\.html answered 503/);
+  assert.equal(r.state.failing[bad].runs, 2);
 });
 
 test('refusals of an article do not count towards storing it as unreachable', async () => {
