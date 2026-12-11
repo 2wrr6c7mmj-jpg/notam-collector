@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node tools/navwarn-probe.mjs probe-result.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node tools/navwarn-probe2.mjs probe-result.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Commit the result to this probe branch
         if: ${{ !cancelled() }}
         run: |
