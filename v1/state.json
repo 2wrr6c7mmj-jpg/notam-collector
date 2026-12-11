@@ -2989,7 +2989,13 @@
    "at": "2026-12-11T00:17:55.399Z"
   }
  },
- "stopped": null,
+ "stopped": {
+  "at": "2026-12-11T00:21:19.405Z",
+  "reason": "failed: fetch failed",
+  "refused": false,
+  "retryNow": false,
+  "count": 1
+ },
  "updatedAt": "2026-12-11T00:17:55.399Z",
  "skipped": [
   {
