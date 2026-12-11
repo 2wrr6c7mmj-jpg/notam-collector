@@ -176,25 +176,43 @@ node --no-warnings --experimental-transform-types --import ./runtime/register.mj
 
 ### 記録の最初の時点と比べる（`history/replay-overlap.mjs`）
 
-`archive` の最初の時点（実際に公開された航空のタブ）と、同じ時刻に `replayAt` で作り直した源の項目を、通報ごと（地点｜番号）に比べます。読むだけで、何も書きません。比べるのは、組立がそのまま残す欄（`id`・`location`・`text`・`issued`・`start`・`end`・`permanent`・`cancelled`。2026-12-11 の `data` の nms.json 3,384 件は、同じ項目を記録した時点とこれらがすべて一致）と、手がかりとしての形です。`purpose` は組立が決めるので比べません。形も組立が変えますが、FAA の geometry を外した同じ源の項目は 3,384 件のうち 3,308 件で公開と同じ形になります（残りは組立の変更か、組立が残した FAA の geometry）。
+`archive` の最初の時点（実際に公開された航空のタブ）と、同じ時刻に `replayAt` で作り直した源の項目を、通報ごと（地点｜`id`。`id` は番号で、`multipart=separate` のときは部の文字まで付く。例 `B0381/24A02`）に比べます。読むだけで、何も書きません。比べるのは、組立がそのまま残す欄（`id`・`location`・`text`・`issued`・`start`・`end`・`permanent`・`cancelled`。2026-12-11 の `data` の nms.json 3,384 件は、同じ項目を記録した時点とこれらがすべて一致）と、手がかりとしての形です。`purpose` は組立が決めるので比べません。形も組立が変えますが、FAA の geometry を外した同じ源の項目は 3,384 件のうち 3,308 件で公開と同じ形になります（残りは組立の変更か、組立が残した FAA の geometry）。
 
 - 時刻：公開の一覧は時点の組み立てより前に取ったもの（最初の時点は約 2 時間前）なので、地点ごとに `aviation.statuses` の `fetchedAt` で作り直します。`--time build` で全地点を時点の `buildAt` にします。取れなかった地点（`fetchedAt` が無い、エラー）は比べません。
-- 時点：`--at` を付けなければ、`history` を読んだ範囲に入る `archive` の時点すべて（`buildAt` の 6 時間後（分けて送られた電文の窓）が、読み終えた最後の日の翌日 00:00 以前）。`--at` はその時刻に表示されていた時点。読んだ範囲を越える時刻は止まります。`done` は見ません。
-- 片方にしか無い通報の理由（最初に当たったもの）：
-  - 公開だけ：`not-notam`（NOTAM の番号・見出しでない。SNOWTAM など）、`removed`（行では NOTAMR・NOTAMC か同じ番号の再発行で外れた）、`ended`・`est-ended`・`notamc-ended`（行では終わりを過ぎた。EST は `estAfterEnd=end` のとき、NOTAMC は 72 時間）、`issued-later`（行では P より後の発行）、`multipart`（行では部の番号の付け方が違う）、`row-skipped:<理由>`（行はあるが変換しなかった。`letterless`・`header` など）、`other-location`（行は別の地点の分で、その A) がこの地点も挙げる）、`before-history`（取り込みの最初の日より前の発行）、`missing-day`（読めなかった日の発行）、`qkkkk`（チェックリスト）、`not-in-rows`（行に無い。国内の区分か、検索に無い通報）。
-  - 作り直しだけ：`multipart`、`notamc`（NOTAMC）、`letterless`（文字の無い番号。`letterless=keep` のとき）、`est-past`（EST を過ぎて残した）、`not-started`（B) がまだ来ていない）、`recent`（取る前 2 時間以内の発行）、`qkkkk`、`other-location`、`other`。
+- 時点：`--at` を付けなければ、`history` を読んだ範囲に入る `archive` の時点すべて（`buildAt` の 6 時間後（分けて送られた電文の窓）が、読み終えた最後の日の翌日 00:00 以前）。`--at` はその時刻に表示されていた時点で、同じ時点を指す `--at` は 1 回だけ比べます（古い順）。読んだ範囲を越える時刻は止まります。`done` は見ません。最初の日と読み終えた日の翌日 00:00 は `replay-plan.mjs` の `replayRange` と、不完全な期間（`PARTIAL_DAYS`、180 日）は `replayFacts` と同じ決め方です。
+- 片方にしか無い通報の理由：当てはまる理由をすべて出します。最初のもの（主な理由）を `reasons` に、ほかを `also` に数え、例には `also` の一覧を付けます。主な理由は、時刻による理由（行ではその時刻に一覧に無い、または行が欠けている）を、形による理由（番号の付け方・地点・種類が違う）より先に決めます。
+  - 公開だけ（この順）：`not-notam`（NOTAM の番号・見出しでない。SNOWTAM など。これだけを出す）、`unexplained`（行では P に一覧にあるのに作り直しに無い。起きないはずで、出たら比べか作り直しの誤り。これだけを出す）、時刻：`removed`（行では NOTAMR・NOTAMC か同じ番号の再発行で外れた）、`ended`・`est-ended`・`notamc-ended`（行では終わりを過ぎた。EST は `estAfterEnd=end` のとき、NOTAMC は 72 時間）、`issued-later`（行では P より後の発行）、`before-history`（取り込みの最初の日より前の発行で、行に無い）、`missing-day`（読めなかった日か、端の近くで読んだ日（`atFront`）の発行で、行に無い）、形：`multipart`（行では同じ番号の部が P に一覧にある。部が外れている・終わっているときは、その部の `removed`・`ended` などを出す）、`row-skipped:<理由>`（行はあるが項目にしなかった。`letterless`・`header` など、変換は通ったのに項目に無いのは `late-target`：名指しした NOTAMR・NOTAMC より後に届いた対象）、`other-location`（P までに出た別の地点の行で、その A) がこの地点も挙げる）、`qkkkk`（チェックリスト）。どれにも当たらなければ `not-in-rows`（行に無い。国内の区分か、検索に無い通報）。
+  - 作り直しだけ（この順）：時刻：`est-past`（EST を過ぎて残した）、`recent`（取る前 2 時間以内の発行）、`missing-day`（発行から P までに読めなかった日か `atFront` の日がある。外した NOTAMR・NOTAMC が欠けているかもしれない）、形：`multipart`、`notamc`（NOTAMC）、`letterless`（文字の無い番号。`letterless=keep` のとき）、`qkkkk`、`other-location`（A) が挙げる別の地点に、公開が同じ番号を持つ）、最後に `not-started`（B) がまだ来ていない。FAA の一覧は発行から載せる（`RULES`）ので、理由ではなく手がかり）。どれにも当たらなければ `other`。
   - 同じ地点に同じ本文が別の番号である組は `otherId` に数えます。
-- 両方にある通報：欄ごとの違う数（本文は空白だけの違い `text-whitespace` と `text` に分ける）と例（本文は最初に違う所の前後）。形は同じ数と、違いの理由（`archive-provider`：公開が FAA の geometry を残している、`archive-only`・`replay-only`：片方にだけ形がある、`kinds`：形の種類が違う、`points`：座標・半径が違う）。
-- 選び方：`--rule 名前=値` で比べる基の選び方を、`--try 名前=値[,名前=値]` でもう一組を足します（何度でも）。`--try all` は値の決まった項目（`estAfterEnd`・`multipart`・`letterless`）のほかの値を一つずつ足します。`ranking` は全時点を通じて違う通報の数（片方だけ＋別の番号＋本文・時刻の違い。形は入れない）の少ない順。
+  - 公開だけの通報は、地点ごとに系列（番号の頭の文字。文字の無い番号は `-`、NOTAM の番号でないものは `?`）を `onlyArchive.series` に数えます。全時点を通じて（同じ通報は 1 回）基の選び方で数えたものが `onlyArchiveSeries` です。米軍の基地（`RJTY`・`RODN` など）の `M`・`L`・`V` の系列のように、公開にあって行に無い通報をここで確かめます。
+- 両方にある通報：欄ごとの違う数（本文は空白だけの違い `text-whitespace` と `text` に分ける）と例（本文は最初に違う所の前後）。本文の違いが空白だけ（FAA の `\n` と行の `\r\n` など）の通報は `differ.whitespaceOnly` に数え、`differ.count` と違いの数には入れません。形は同じ数と、違いの理由（`archive-provider`：公開が FAA の geometry を残している、`archive-only`・`replay-only`：片方にだけ形がある、`kinds`：形の種類が違う、`points`：座標・半径が違う）。
+- 選び方：`--rule 名前=値` で比べる基の選び方を、`--try 名前=値[,名前=値]` でもう一組を足します（何度でも）。`--try all` は値の決まった項目（`estAfterEnd`・`multipart`・`letterless`）のほかの値を、基から 1 項目ずつ変えて足します。項目の組み合わせと `notamcListMs` は試さないので、それらは `--try` で書きます。`ranking` は全時点を通じて違う通報の数（片方だけ＋別の番号＋本文・時刻の違い。空白だけの違いと形は入れない）の少ない順。
 
 ```sh
+npm install --no-package-lock --ignore-scripts
 git fetch origin history archive
 git worktree add ../history origin/history && git worktree add ../archive origin/archive
 node --no-warnings --experimental-transform-types --import ./runtime/register.mjs \
   history/replay-overlap.mjs --history ../history --archive ../archive --try all [--examples 5] > overlap.json
 ```
 
-出すのは 1 つの JSON（`history`：最初の日・読んだ範囲・読めなかった日、`rules`：今の `RULES`、`points`：時点ごと・選び方ごとの比較、`ranking`）。進み具合は標準エラーに出ます。手元で 24 万行を読んで選び方 4 組の索引を作るのに約 13 秒、1 時点の比較に約 6 秒でした。
+出すのは 1 つの JSON です。進み具合は標準エラーに出ます。手元で 24 万行を読んで選び方 4 組の索引を作るのに約 13 秒、1 時点の比較に約 6 秒でした。
+
+- `history`：最初の日 `firstDay`、読んだ範囲 `readTo`（読み終えた日の翌日 00:00）、不完全な期間の終わり `partialUntil`、`done`、読めなかった日 `missing` と端の近くで読んだ日 `atFront`（どちらも `[始め, 終わり)`）。
+- `rules`：今の `RULES`。
+- `points`：時点ごとに `sha256`、`buildAt`、`time`（`fetched` か `build`）、比べた時刻の幅 `from`・`to`（地点ごとの `fetchedAt` の最も早いものと遅いもの）、比べた地点の数 `locations`、取れなかった地点 `notFetched`、`partial`（`from` が不完全な期間の内。最初の日より前から有効な通報が行に無いので、公開だけの通報が多くなる）、`variants`（選び方ごとの比較。`rules` は基から変えた項目）。
+- `ranking`：選び方ごとの全時点の合計。
+- `onlyArchiveSeries`：上の系列。
+
+例（1 時点・1 通報の公開だけ・作り直しだけ）：
+
+```json
+{"onlyArchive": {"count": 1, "reasons": {"multipart": 1}, "also": {"qkkkk": 1},
+  "examples": {"multipart": [{"location": "RPHI", "id": "B0381/24A02", "issued": "2024-02-01T01:21:00.000Z", "start": "2024-02-01T01:12:00.000Z", "end": "2024-03-01T01:12:00.000Z", "at": "2024-06-01T03:00:00.000Z", "also": ["qkkkk"]}]},
+  "series": {"RPHI": {"B": 1}}},
+ "onlyReplay": {"count": 1, "reasons": {"est-past": 1}, "also": {"multipart": 1, "qkkkk": 1},
+  "examples": {"est-past": [{"location": "RPHI", "id": "B0381/24", "...": "...", "also": ["multipart", "qkkkk"]}]}}}
+```
 
 ### 過去の時点のスナップショット（`history-view` ブランチ）
 

@@ -2,10 +2,14 @@
 // (README "Past NOTAMs", design C3). For each of the archive's first points
 // (the published aviation tab, archive branch), the rows of the history
 // branch are replayed at the same time with replayAt (replay-src.mjs) and the
-// two sets of items are compared per notice (location|id):
+// two sets of items are compared per notice (location|id; with
+// multipart=separate the id has the part, B0381/24A02):
 //
-//   - notices on one side only, each with the likeliest reason;
-//   - notices on both sides whose text or times differ;
+//   - notices on one side only, each with every reason that applies: the main
+//     one (reasons of time before reasons of form) and the others (`also`);
+//     for the published side, also the series (number's letter) by location;
+//   - notices on both sides whose text or times differ (a text that differs
+//     in white space only is counted apart);
 //   - notices on both sides whose shapes differ.
 //
 // The archive holds compiled items and the replay source items (the
@@ -31,13 +35,15 @@
 // (buildAt + PART_WINDOW_MS before 00:00 after the last day read). --rule sets
 // the rules compared in full; each --try is one more set (the --rule set with
 // those entries changed), and `--try all` adds every other value of each
-// rule with a fixed set of values, one at a time. The variants are ranked by
-// how many notices differ (one side only, another id, or text and times).
+// rule with a fixed set of values, one at a time (not their combinations, nor
+// notamcListMs). --at showing the same point twice compares it once. The
+// variants are ranked by how many notices differ (one side only, another id,
+// or text and times; not white space only, not shapes).
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {RULES, REPLAY_SOURCE, PART_WINDOW_MS, buildIndex, checkRules, parseRule, readHistoryRows, recordsAt, replayAt, rowFacts} from './replay-src.mjs';
-import {missingDays} from './replay-plan.mjs';
+import {RULES, REPLAY_SOURCE, PART_WINDOW_MS, buildIndex, checkRules, parseRule, readHistoryRows, recordsAt, replayAt, rowFacts, stamp} from './replay-src.mjs';
+import {PARTIAL_DAYS, missingDays, readSpan} from './replay-plan.mjs';
 import {codePayload} from '../site/lib/nms-store.ts';
 import {batchCodes} from '../site/lib/locations.ts';
 import {ROOT, pointAt, rebuild} from '../archive/store.mjs';
@@ -127,8 +133,7 @@ export function replayAtTimes(index, times) {
 
 /** Rows and entries looked up by location and number, for the reasons. */
 function lookups(index, rows) {
-  const entries = new Map(), byNumber = new Map(), rowsBy = new Map();
-  let elsewhere = null;
+  const entries = new Map(), byNumber = new Map(), rowsBy = new Map(), elsewhere = new Map();
   const push = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
   for (const e of index.entries) { push(entries, e.key, e); push(byNumber, `${e.location}|${e.number}`, e); }
   for (const row of rows) {
@@ -136,60 +141,104 @@ function lookups(index, rows) {
     const location = String(row?.LOCATION || '').trim().toUpperCase();
     if (!number) continue;
     push(rowsBy, `${location}|${number}`, row);
-    // The same NOTAM filed under another location: its A) names this one.
-    for (const named of namedLocations(row?.FULL_TEXT)) if (named !== location) (elsewhere ??= new Set()).add(`${named}|${number}`);
+    // The same NOTAM filed under another location: its A) names this one
+    // (with the row's issue time, so that only rows issued by P count).
+    const issued = stamp(row?.ISSUE_TIME);
+    if (issued === null) continue;
+    for (const named of namedLocations(row?.FULL_TEXT)) if (named !== location) push(elsewhere, `${named}|${number}`, issued);
   }
-  return {entries, byNumber, rowsBy, elsewhere: elsewhere ?? new Set()};
+  return {entries, byNumber, rowsBy, elsewhere};
 }
 
-/** Why a published notice is not in the replay at `at`. */
-function archiveOnlyReason(item, at, look, history, rules) {
-  const number = baseNumber(item.id);
-  if (!number || !kindOf(item.text)) return 'not-notam';
-  const list = look.entries.get(keyOf(item)) || [];
+/** Where the rows put a notice at `at`, from its entries (those of one
+ * location|id, or every part of one number): 'active' (on the list),
+ * 'removed', 'ended', 'est-ended', 'notamc-ended', 'issued-later', or null
+ * when there is no entry. */
+function listState(list, at) {
+  if (!list.length) return null;
   const before = list.filter((e) => e.issued <= at);
-  if (before.length) {
-    const e = before.at(-1);
-    if (e.removedAt <= at) return 'removed';
-    if (e.listUntil <= at) return e.endKind === 'est' ? 'est-ended' : e.endKind === 'notamc' ? 'notamc-ended' : 'ended';
-    return 'unexplained';
-  }
-  if (list.length) return 'issued-later';
-  if ((look.byNumber.get(`${item.location}|${number}`) || []).length) return 'multipart';
-  const rowsHere = look.rowsBy.get(`${item.location}|${number}`) || [];
-  if (rowsHere.length) {
-    const skips = {};
-    for (const row of rowsHere) add(skips, rowFacts(row, rules).skip ?? 'kept');
-    const [top] = Object.entries(skips).sort((x, y) => y[1] - x[1]);
-    return `row-skipped:${top[0]}`;
-  }
-  if (look.elsewhere.has(`${item.location}|${number}`)) return 'other-location';
-  if (Number.isFinite(item.issued) && item.issued < history.first) return 'before-history';
-  if (Number.isFinite(item.issued) && history.missing.some(({from, to}) => item.issued >= from && item.issued < to)) return 'missing-day';
-  if (qcode(item.text) === 'QKKKK') return 'qkkkk';
-  return 'not-in-rows';
+  if (!before.length) return 'issued-later';
+  if (before.some((e) => at < e.listUntil && at < e.removedAt)) return 'active';
+  const e = before.at(-1);
+  if (e.removedAt <= at) return 'removed';
+  return e.endKind === 'est' ? 'est-ended' : e.endKind === 'notamc' ? 'notamc-ended' : 'ended';
 }
 
-/** Why a replayed notice is not in the published list at `at`. */
-function replayOnlyReason(item, at, look, published) {
+/** Whether a range of days not read (or read at the front, atFront) overlaps [from, to]. */
+const gapIn = (history, from, to) => history.gaps.some((g) => g.from <= to && g.to > from);
+
+/** Every reason a published notice is not in the replay at `at`, the main
+ * one first: the reasons of time (the rows have it off the list at P, or
+ * could not have it) before the reasons of form (numbered, filed or kept
+ * otherwise). */
+export function archiveOnlyReasons(item, at, look, history, rules = RULES) {
+  const number = baseNumber(item.id);
+  if (!number || !kindOf(item.text)) return ['not-notam'];
+  const nk = `${item.location}|${number}`;
+  const own = listState(look.entries.get(keyOf(item)) || [], at);
+  // On the list in the rows, yet not in the replay: cannot happen (a fault).
+  if (own === 'active') return ['unexplained'];
+  // Under the same number with another id (parts numbered otherwise).
+  const parts = own ? null : listState(look.byNumber.get(nk) || [], at);
+  const rowsHere = look.rowsBy.get(nk) || [];
+  const reasons = [];
+  if (own) reasons.push(own);
+  else if (parts && parts !== 'active') reasons.push(parts);
+  if (!own && !parts && !rowsHere.length && Number.isFinite(item.issued)) {
+    if (item.issued < history.first) reasons.push('before-history');
+    if (gapIn(history, item.issued, item.issued)) reasons.push('missing-day');
+  }
+  if (parts === 'active') reasons.push('multipart');
+  if (!own && !parts && rowsHere.length) {
+    // Rows that were not made into an entry: their own skip, or, kept, a
+    // target that came after the NOTAMR/NOTAMC naming it (LATE_TARGET_MS).
+    const skips = {};
+    for (const row of rowsHere) add(skips, rowFacts(row, rules).skip ?? 'late-target');
+    const [top] = Object.entries(skips).sort((x, y) => y[1] - x[1]);
+    reasons.push(`row-skipped:${top[0]}`);
+  }
+  if ((look.elsewhere.get(nk) || []).some((t) => t <= at)) reasons.push('other-location');
+  if (qcode(item.text) === 'QKKKK') reasons.push('qkkkk');
+  if (!reasons.length) reasons.push('not-in-rows');
+  return reasons;
+}
+
+/** Every reason a replayed notice is not in the published list at `at`, the
+ * main one first: time (est-past, recent, missing-day), then form
+ * (multipart, notamc, letterless, qkkkk, other-location); not-started last,
+ * as the FAA list carries a notice from its issue time (RULES), so a B)
+ * still to come is a hint, not a reason. */
+export function replayOnlyReasons(item, at, look, published, history) {
   const e = (look.entries.get(keyOf(item)) || []).filter((x) => x.issued <= at).at(-1);
   const number = e?.number ?? baseNumber(item.id);
-  if (e && (e.part || e.partCount)) return 'multipart';
-  if (number && published.numbers.has(`${item.location}|${number}`)) return 'multipart';
-  if (e?.kind === 'C' || kindOf(item.text) === 'C') return 'notamc';
-  if (!/^[A-Z]/.test(item.id)) return 'letterless';
-  if (e?.endKind === 'est' && e.end <= at) return 'est-past';
-  if (Number.isFinite(item.start) && item.start > at) return 'not-started';
-  if (Number.isFinite(item.issued) && at - item.issued < RECENT_MS) return 'recent';
-  if (qcode(item.text) === 'QKKKK') return 'qkkkk';
-  if (number && namedLocations(item.text).some((l) => l !== item.location && published.numbers.has(`${l}|${number}`))) return 'other-location';
-  return 'other';
+  const issued = Number.isFinite(item.issued) ? item.issued : e?.issued;
+  const reasons = [];
+  if (e?.endKind === 'est' && e.end <= at) reasons.push('est-past');
+  if (Number.isFinite(issued) && at - issued < RECENT_MS) reasons.push('recent');
+  // A day between its issue and P not read (or read at the front): what took
+  // it off may be missing.
+  if (Number.isFinite(issued) && gapIn(history, issued, at)) reasons.push('missing-day');
+  if ((e && (e.part || e.partCount)) || (number && published.numbers.has(`${item.location}|${number}`))) reasons.push('multipart');
+  if (e?.kind === 'C' || kindOf(item.text) === 'C') reasons.push('notamc');
+  if (!/^[A-Z]/.test(item.id)) reasons.push('letterless');
+  if (qcode(item.text) === 'QKKKK') reasons.push('qkkkk');
+  if (number && namedLocations(item.text).some((l) => l !== item.location && published.numbers.has(`${l}|${number}`))) reasons.push('other-location');
+  if (Number.isFinite(item.start) && item.start > at) reasons.push('not-started');
+  if (!reasons.length) reasons.push('other');
+  return reasons;
 }
+
+/** The series of a notice: the letter its number starts with, '-' for a
+ * number without one, '?' for an id that is not a NOTAM number. */
+export const seriesOf = (id) => { const m = String(id || '').match(/^([A-Z]?)\d{4}\/\d{2}/); return m ? m[1] || '-' : '?'; };
 
 const brief = (item, at) => ({
   location: item.location, id: item.id, issued: iso(item.issued), start: iso(item.start),
   end: item.permanent ? 'PERM' : iso(item.end), at: iso(at),
 });
+/** {location: {series: n}} with the locations and the series in order. */
+const sortSeries = (bySite) => Object.fromEntries(Object.keys(bySite).sort().map((loc) =>
+  [loc, Object.fromEntries(Object.entries(bySite[loc]).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))]));
 const example = (bucket, k, value, n) => { const list = (bucket[k] ??= []); if (list.length < n) list.push(value); };
 
 /** Compares the published items with the replayed ones.
@@ -211,9 +260,9 @@ export function compareItems({archive, replay, times, index, rows, history, rule
   const A = byKey(archive), R = byKey(replay);
   const report = {
     archive: {items: A.map.size, duplicates: A.duplicates}, replay: {items: R.map.size, duplicates: R.duplicates}, both: 0,
-    onlyArchive: {count: 0, reasons: {}, examples: {}}, onlyReplay: {count: 0, reasons: {}, examples: {}},
+    onlyArchive: {count: 0, reasons: {}, also: {}, examples: {}, series: {}}, onlyReplay: {count: 0, reasons: {}, also: {}, examples: {}},
     otherId: {count: 0, examples: []},
-    differ: {count: 0, fields: {}, examples: {}},
+    differ: {count: 0, whitespaceOnly: 0, fields: {}, examples: {}},
     shapes: {same: 0, differ: 0, reasons: {}, examples: {}, archiveProvider: 0},
   };
   // A notice under another id on the other side (same location, same text).
@@ -231,58 +280,76 @@ export function compareItems({archive, replay, times, index, rows, history, rule
   }
   const published = {numbers: new Set()};
   for (const a of A.map.values()) { const n = baseNumber(a.id); if (n) published.numbers.add(`${a.location}|${n}`); }
+  // One side only: the main reason counted in `reasons`, the others in `also`.
+  const tally = (side, item, at, [why, ...also]) => {
+    side.count++; add(side.reasons, why);
+    for (const other of also) add(side.also, other);
+    example(side.examples, why, {...brief(item, at), also}, examples);
+  };
+  // The keys of the published notices on their side only (not in the JSON),
+  // for the series over several points.
+  Object.defineProperty(report.onlyArchive, 'keys', {value: [], enumerable: false});
   for (const a of onlyA) {
     if (paired.has(a)) continue;
-    const at = times.get(a.location), why = archiveOnlyReason(a, at, look, history, rules);
-    report.onlyArchive.count++; add(report.onlyArchive.reasons, why);
-    example(report.onlyArchive.examples, why, brief(a, at), examples);
+    const at = times.get(a.location);
+    tally(report.onlyArchive, a, at, archiveOnlyReasons(a, at, look, history, rules));
+    add((report.onlyArchive.series[a.location] ??= {}), seriesOf(a.id));
+    report.onlyArchive.keys.push(keyOf(a));
   }
   for (const r of onlyR) {
     if (paired.has(r)) continue;
-    const at = times.get(r.location), why = replayOnlyReason(r, at, look, published);
-    report.onlyReplay.count++; add(report.onlyReplay.reasons, why);
-    example(report.onlyReplay.examples, why, brief(r, at), examples);
+    const at = times.get(r.location);
+    tally(report.onlyReplay, r, at, replayOnlyReasons(r, at, look, published, history));
   }
   for (const [key, a] of A.map) {
     const r = R.map.get(key);
     if (!r) continue;
     report.both++;
     if (a.shapes?.some?.((s) => s?.provenance === 'provider')) report.shapes.archiveProvider++;
-    let differs = false;
+    // A text that differs in white space only (the FAA's \n, the rows' \r\n)
+    // is counted on its own, not in `count` and the distance.
+    let differs = false, whitespace = false;
     for (const field of FIELDS) {
       if (JSON.stringify(a[field] ?? null) === JSON.stringify(r[field] ?? null)) continue;
-      differs = true;
       if (field === 'text') {
         const d = textDifference(a.text, r.text);
         const name = d.whitespaceOnly ? 'text-whitespace' : 'text';
+        if (d.whitespaceOnly) whitespace = true; else differs = true;
         add(report.differ.fields, name);
         example(report.differ.examples, name, {location: a.location, id: a.id, ...d}, examples);
       } else {
+        differs = true;
         add(report.differ.fields, field);
         const show = (v) => (field === 'permanent' || field === 'cancelled' ? v ?? null : iso(v) ?? null);
         example(report.differ.examples, field, {location: a.location, id: a.id, archive: show(a[field]), replay: show(r[field])}, examples);
       }
     }
     if (differs) report.differ.count++;
+    else if (whitespace) report.differ.whitespaceOnly++;
     const why = shapeDifference(a.shapes, r.shapes);
     if (!why) { report.shapes.same++; continue; }
     report.shapes.differ++; add(report.shapes.reasons, why);
     example(report.shapes.examples, why, {location: a.location, id: a.id, archive: (a.shapes || []).map((s) => s?.kind), replay: (r.shapes || []).map((s) => s?.kind)}, examples);
   }
+  // Notices that differ: one side only, another id, or text (not white space
+  // only) and times. Shapes are not counted.
   report.distance = report.onlyArchive.count + report.onlyReplay.count + report.otherId.count + report.differ.count;
+  report.onlyArchive.series = sortSeries(report.onlyArchive.series);
   return report;
 }
 
-/** The facts of the history checkout the reasons need: its first day, the
- * days not read (ms ranges) and 00:00 after the last day read. */
+/** The facts of the history checkout the reasons need (ms): its first day
+ * and 00:00 after the last day read (as replayRange has them), the end of the
+ * partial days (as replayFacts), the days not read and the days read at the
+ * source's front (atFront: possibly while the source was removing them), and
+ * both as `gaps`. */
 export function historyFacts(state) {
-  const days = Object.keys(state?.days || {}).sort();
-  if (!days.length) throw new Error('The history branch has no day read yet');
-  const firstDay = state.firstDay ?? days[0];
-  const first = Date.parse(`${firstDay}T00:00:00Z`);
-  const afterRead = Date.parse(`${days.at(-1)}T00:00:00Z`) + DAY;
-  const missing = missingDays(state).map(({from, to}) => ({from: Date.parse(`${from}T00:00:00Z`), to: Date.parse(`${to}T00:00:00Z`) + DAY}));
-  return {firstDay, first, afterRead, missing, done: state.done === true};
+  const {firstDay, first, afterRead} = readSpan(state);
+  const range = ({from, to}) => ({from: Date.parse(`${from}T00:00:00Z`), to: Date.parse(`${to}T00:00:00Z`) + DAY});
+  const missing = missingDays(state).map(range);
+  const atFront = Object.keys(state.days).filter((d) => state.days[d]?.atFront).sort().map((d) => range({from: d, to: d}));
+  const gaps = [...missing, ...atFront].sort((a, b) => a.from - b.from);
+  return {firstDay, first, afterRead, partialUntil: first + PARTIAL_DAYS * DAY, missing, atFront, gaps, done: state.done === true};
 }
 
 /** Throws unless the rows are read far enough for every time compared (a
@@ -311,7 +378,7 @@ export function comparePoint({side, variants, rows, history, mode = 'fetched', e
   const spread = [...times.values()];
   const out = {
     buildAt: iso(side.buildAt), time: mode, from: iso(Math.min(...spread)), to: iso(Math.max(...spread)),
-    locations: times.size, notFetched: side.skipped, partial: Math.min(...spread) < history.first + 180 * DAY,
+    locations: times.size, notFetched: side.skipped, partial: Math.min(...spread) < history.partialUntil,
     variants: [],
   };
   for (const v of variants) {
@@ -352,7 +419,8 @@ export function ranking(points) {
     const sum = (f) => points.reduce((n, p) => n + f(p.variants[i]), 0);
     return {
       rules: v.rules, distance: sum((x) => x.distance), onlyArchive: sum((x) => x.onlyArchive.count), onlyReplay: sum((x) => x.onlyReplay.count),
-      otherId: sum((x) => x.otherId.count), differ: sum((x) => x.differ.count), shapesDiffer: sum((x) => x.shapes.differ),
+      otherId: sum((x) => x.otherId.count), differ: sum((x) => x.differ.count), whitespaceOnly: sum((x) => x.differ.whitespaceOnly),
+      shapesDiffer: sum((x) => x.shapes.differ),
     };
   }).sort((a, b) => a.distance - b.distance);
 }
@@ -360,11 +428,15 @@ export function ranking(points) {
 /** The archive points to compare: those at --at, or every point the rows are
  * read far enough for. [{buildAt, point}] oldest first. */
 export function archivePoints(archiveDir, history, at = []) {
-  if (at.length) return at.map((t) => {
-    const hit = pointAt(archiveDir, new Date(t).toISOString());
-    if (!hit) throw new Error(`The archive has no point at or before ${iso(t)}`);
-    return hit;
-  });
+  if (at.length) {
+    // Two --at shown the same point compare it once.
+    const seen = new Set();
+    return at.map((t) => {
+      const hit = pointAt(archiveDir, new Date(t).toISOString());
+      if (!hit) throw new Error(`The archive has no point at or before ${iso(t)}`);
+      return hit;
+    }).filter((hit) => !seen.has(hit.sha256) && seen.add(hit.sha256)).sort((x, y) => Date.parse(x.buildAt) - Date.parse(y.buildAt));
+  }
   const dir = path.join(archiveDir, ROOT, 'index');
   if (!fs.existsSync(dir)) throw new Error(`No ${ROOT}/index in ${archiveDir}`);
   const all = fs.readdirSync(dir, {recursive: true}).filter((f) => String(f).endsWith('.json')).sort()
@@ -372,6 +444,20 @@ export function archivePoints(archiveDir, history, at = []) {
   const points = all.filter((p) => Date.parse(p.buildAt) + PART_WINDOW_MS <= history.afterRead);
   if (!points.length) throw new Error(`No archive point before the rows read (to ${iso(history.afterRead)}); the first is ${all[0]?.buildAt ?? 'missing'}`);
   return points;
+}
+
+/** Of the base rule set (the first), the published notices on their side
+ * only at one point or more, counted once each by location and series
+ * ({location: {series: n}}): which series of a location the rows lack. */
+export function seriesOver(points) {
+  const seen = new Set(), bySite = {};
+  for (const p of points) for (const key of p.variants[0]?.onlyArchive.keys ?? []) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const [location, id] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)];
+    add((bySite[location] ??= {}), seriesOf(id));
+  }
+  return sortSeries(bySite);
 }
 
 /** Everything the CLI prints. */
@@ -393,9 +479,11 @@ export function overlap({historyDir, archiveDir, at = [], mode = 'fetched', base
     const side = archiveSide(JSON.parse(bytes.toString('utf8')));
     results.push({sha256: point.sha256, ...comparePoint({side, variants, rows, history, mode, examples})});
   }
+  const span = (m) => [iso(m.from), iso(m.to)];
   return {
-    history: {firstDay: history.firstDay, readTo: iso(history.afterRead), done: history.done, missing: history.missing.map((m) => [iso(m.from), iso(m.to)])},
-    rules: RULES, points: results, ranking: ranking(results),
+    history: {firstDay: history.firstDay, readTo: iso(history.afterRead), partialUntil: iso(history.partialUntil), done: history.done,
+      missing: history.missing.map(span), atFront: history.atFront.map(span)},
+    rules: RULES, points: results, ranking: ranking(results), onlyArchiveSeries: seriesOver(results),
   };
 }
 

@@ -10,8 +10,9 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {
   FIELDS, RULE_VALUES, namedLocations, shapeDifference, textDifference, archiveSide, replayAtTimes, compareItems, historyFacts, assertReadFor,
-  timesOf, ruleSets, ranking, archivePoints, overlap, parseArgs,
+  timesOf, ruleSets, ranking, archivePoints, overlap, parseArgs, seriesOf, seriesOver,
 } from '../history/replay-overlap.mjs';
+import {PARTIAL_DAYS, replayFacts, replayRange} from '../history/replay-plan.mjs';
 import {RULES, buildIndex, replayAt, noticeText} from '../history/replay-src.mjs';
 import {record} from '../archive/store.mjs';
 import {batchCodes} from '../site/lib/locations.ts';
@@ -151,8 +152,16 @@ test('one point: every kind of difference with its reason', () => {
     multipart: 1, 'other-location': 1, removed: 1, 'issued-later': 1, 'before-history': 1, 'missing-day': 1, qkkkk: 1, 'not-in-rows': 1, 'not-notam': 1,
   });
   assert.equal(r.onlyArchive.count, 9);
-  assert.deepEqual(r.onlyArchive.examples.removed, [{location: 'RJNK', id: 'L5452/23', issued: '2023-12-22T01:19:00.000Z', start: '2023-12-22T01:19:00.000Z', end: 'PERM', at: '2024-06-01T03:00:00.000Z'}]);
-  assert.deepEqual(r.onlyReplay.reasons, {recent: 1, multipart: 1});
+  assert.deepEqual(r.onlyArchive.examples.removed, [{location: 'RJNK', id: 'L5452/23', issued: '2023-12-22T01:19:00.000Z', start: '2023-12-22T01:19:00.000Z', end: 'PERM', at: '2024-06-01T03:00:00.000Z', also: []}]);
+  assert.deepEqual(r.onlyArchive.also, {qkkkk: 1});
+  assert.deepEqual(r.onlyArchive.examples.multipart.map((e) => [e.id, e.also]), [['B0381/24A02', ['qkkkk']]]);
+  // The series of the published notices on their side only, by location.
+  assert.deepEqual(r.onlyArchive.series, {
+    RJJJ: {A: 1, K: 1, W: 2}, RJNK: {L: 1}, RKRR: {E: 1}, RPHI: {B: 1}, UHSS: {'?': 1}, ZBPE: {A: 1},
+  });
+  // B0381/24 is past its EST (2024-03-01): the time comes before the parts.
+  assert.deepEqual(r.onlyReplay.reasons, {recent: 1, 'est-past': 1});
+  assert.deepEqual(r.onlyReplay.examples['est-past'].map((e) => [e.id, e.also]), [['B0381/24', ['missing-day', 'multipart', 'qkkkk']]]);
   assert.equal(r.onlyReplay.examples.recent[0].at, '2024-06-01T01:00:00.000Z', 'RJJJ is compared at its own fetch time');
   assert.deepEqual(r.otherId, {count: 1, examples: [{location: 'ZSHA', archive: 'A9999/23', replay: 'A4069/23'}]});
   assert.equal(r.differ.count, 1);
@@ -192,13 +201,23 @@ test('two points, four rule sets: the EST rule the published list follows comes 
   assert.deepEqual(out.points.map((p) => p.buildAt), ['2024-06-01T05:14:34.000Z', '2024-08-05T13:14:34.000Z']);
   assert.deepEqual([out.points[0].from, out.points[0].to, out.points[0].locations, out.points[0].notFetched], ['2024-06-01T01:00:00.000Z', '2024-06-01T03:00:00.000Z', 79, ['UHPP']]);
   assert.equal(out.points[0].variants[0].distance, 13);
-  assert.deepEqual(out.points[1].variants[0].onlyReplay.reasons, {'est-past': 2, multipart: 1});
+  // B0381/24, published part by part at the first point, is past its EST here:
+  // the time decides the main reason, the parts are also listed.
+  assert.deepEqual(out.points[1].variants[0].onlyReplay.reasons, {'est-past': 3});
+  assert.deepEqual(out.points[1].variants[0].onlyReplay.also, {'missing-day': 1, multipart: 1, qkkkk: 2});
+  assert.equal(out.points[0].partial, true, `within ${PARTIAL_DAYS} days of the first day`);
+  assert.equal(out.history.partialUntil, '2024-06-15T00:00:00.000Z');
+  // Over both points, each published notice on its side only counted once (base rules).
+  assert.deepEqual(out.onlyArchiveSeries, seriesOver(out.points));
+  assert.deepEqual(out.onlyArchiveSeries.RJJJ, {A: 1, K: 1, W: 2});
+  assert.deepEqual(Object.keys(out.points[0].variants[0].onlyArchive), ['count', 'reasons', 'also', 'examples', 'series'], 'the keys are not in the JSON');
   assert.equal(out.points[1].variants[1].distance, 0, 'estAfterEnd=end gives the second point exactly');
   assert.deepEqual(out.ranking.map((v) => [v.rules, v.distance]), [
     [{estAfterEnd: 'end'}, 12], [{}, 16], [{multipart: 'separate'}, 16], [{letterless: 'keep'}, 16]]);
-  assert.deepEqual(Object.keys(out.ranking[0]), ['rules', 'distance', 'onlyArchive', 'onlyReplay', 'otherId', 'differ', 'shapesDiffer']);
+  assert.deepEqual(Object.keys(out.ranking[0]), ['rules', 'distance', 'onlyArchive', 'onlyReplay', 'otherId', 'differ', 'whitespaceOnly', 'shapesDiffer']);
   assert.equal(out.history.readTo, '2025-06-25T00:00:00.000Z');
   assert.deepEqual(out.history.missing, [['2024-05-20T00:00:00.000Z', '2024-05-21T00:00:00.000Z']]);
+  assert.deepEqual(out.history.atFront, []);
   assert.deepEqual(ranking([]), []);
 });
 
@@ -240,8 +259,8 @@ test('the command line', () => {
   assert.match(bad.stderr, /Usage/);
 });
 
-test('the other reasons: a row left out, ended, a NOTAMC ended, an EST ended; not started, a checklist, none known', () => {
-  const {state} = history();
+test('the other reasons: a row left out, ended, a NOTAMC ended, an EST ended; an EST past before the parts, not started, a checklist, none known', () => {
+  const {state} = history({skip: []});
   const h = historyFacts(state), index = buildIndex(rows);
   const at = T('2024-05-28T12:00:00Z'), times = new Map(batchCodes.map((c) => [c, at]));
   const archive = [
@@ -251,8 +270,11 @@ test('the other reasons: a row left out, ended, a NOTAMC ended, an EST ended; no
   ];
   const r = compareItems({archive, replay: replayAt(index, at).items, times, index, rows, history: h, examples: 5});
   assert.deepEqual(r.onlyArchive.reasons, {'row-skipped:letterless': 1, ended: 1, 'notamc-ended': 1});
-  assert.deepEqual(r.onlyReplay.reasons, {'not-started': 1, qkkkk: 1, multipart: 1, other: 2});
+  assert.deepEqual(r.onlyReplay.reasons, {'not-started': 1, qkkkk: 1, 'est-past': 1, other: 2});
   assert.deepEqual(r.onlyReplay.examples['not-started'].map((e) => e.id), ['E2015/24']);
+  // A multipart checklist past its EST (as RCAA U0280/26A02 and RKRR E1075/26A02
+  // in the trial run): the EST is the main reason, its form follows.
+  assert.deepEqual(r.onlyReplay.examples['est-past'].map((e) => [e.id, e.also]), [['B0381/24', ['multipart', 'qkkkk']]]);
   assert.deepEqual(r.onlyReplay.examples.other.map((e) => e.id).sort(), ['A2896/24', 'A4069/23']);
   // An EST end passed: on the list by the rule the rows were replayed with ('keep'), off by 'end'.
   const p2 = new Map(batchCodes.map((c) => [c, P2.at]));
@@ -261,4 +283,114 @@ test('the other reasons: a row left out, ended, a NOTAMC ended, an EST ended; no
   assert.deepEqual(e.onlyArchive.reasons, {'est-ended': 3});
   assert.deepEqual(e.onlyArchive.examples['est-ended'].map((x) => x.id).sort(), ['B0381/24', 'B1982/24', 'X2873/24']);
   assert.equal(e.onlyReplay.count, 0);
+});
+
+test('a notice issued just before P whose B) is still to come: recent, not "not started"', () => {
+  const {state} = history({skip: []});
+  const h = historyFacts(state), index = buildIndex(rows);
+  // E2015/24: issued 2024-05-27 09:30, B) 2024-05-29 01:45.
+  const at = T('2024-05-27T10:30:00Z'), times = new Map(batchCodes.map((c) => [c, at]));
+  const replay = replayAt(index, at).items.filter((i) => i.id === 'E2015/24');
+  const r = compareItems({archive: [], replay, times, index, rows, history: h});
+  assert.deepEqual(r.onlyReplay.reasons, {recent: 1});
+  assert.deepEqual(r.onlyReplay.also, {'not-started': 1});
+  assert.deepEqual(r.onlyReplay.examples.recent[0].also, ['not-started']);
+});
+
+test('days not read or read at the front: missing-day on both sides', () => {
+  const {state} = history();
+  state.days['2024-05-01'].atFront = '2026-12-11T00:00:00.000Z';
+  const h = historyFacts(state);
+  assert.deepEqual(h.atFront, [{from: T('2024-05-01T00:00:00Z'), to: T('2024-05-02T00:00:00Z')}]);
+  assert.deepEqual(h.gaps, [...h.atFront, ...h.missing], 'both, oldest first');
+  const index = buildIndex(rows), at = T('2024-05-28T12:00:00Z'), times = new Map(batchCodes.map((c) => [c, at]));
+  const archive = [made('W0003/24', 'RJJJ', 'W0003/24 NOTAMN\r\nQ)RJJJ/QWELW/IV/BO/W/000/050/3500N13500E005\r\nA)RJJJ B)2405010300 C)2406010300\r\nE)ON A DAY READ AT THE FRONT', T('2024-05-01T03:00:00Z'))];
+  const replay = replayAt(index, at).items.filter((i) => ['X1693/24', 'A2896/24', 'A0323/24'].includes(i.id) || i.id === 'E2015/24');
+  const r = compareItems({archive, replay, times, index, rows, history: h, examples: 5});
+  assert.deepEqual(r.onlyArchive.reasons, {'missing-day': 1});
+  // Replayed: X1693/24 issued on the day read at the front, A2896/24 issued
+  // before 2024-05-20 (not read); E2015/24 issued after both.
+  const ids = (why) => (r.onlyReplay.examples[why] || []).map((e) => e.id).sort();
+  assert.deepEqual(ids('missing-day'), ['A2896/24', 'X1693/24']);
+  assert.deepEqual(r.onlyReplay.examples['missing-day'].find((e) => e.id === 'X1693/24').also, ['qkkkk']);
+  assert.deepEqual(ids('not-started'), ['E2015/24']);
+  // replayRange and replayFacts take the same first day, end and partial days.
+  const range = replayRange(state, '2026-12-04T01:13:00Z');
+  assert.deepEqual([h.first, h.afterRead], [range.from, range.afterRead]);
+  assert.equal(new Date(h.partialUntil).toISOString(), replayFacts(state, at).partialUntil);
+});
+
+test('multipart=separate: a published notice whose parts are off the list is removed or ended, not multipart', () => {
+  const {state} = history({skip: []});
+  const h = historyFacts(state);
+  const published = (at) => replayAt(buildIndex(rows), at).items.filter((i) => i.id === 'B0381/24');
+  for (const [rules, at, want] of [
+    [{multipart: 'separate', estAfterEnd: 'end'}, T('2024-05-28T12:00:00Z'), ['est-ended', 'qkkkk']],
+    [{multipart: 'separate'}, T('2024-05-28T12:00:00Z'), ['multipart', 'qkkkk']],
+    [{multipart: 'separate'}, T('2024-01-10T00:00:00Z'), ['issued-later', 'qkkkk']],
+  ]) {
+    const index = buildIndex(rows, rules), times = new Map([['RPHI', at]]);
+    const archive = at < T('2024-02-01T00:00:00Z') ? [{...published(T('2024-05-28T12:00:00Z'))[0]}] : published(at);
+    assert.equal(archive.length, 1);
+    const r = compareItems({archive, replay: [], times, index, rows, history: h, rules});
+    const [why] = Object.keys(r.onlyArchive.reasons);
+    assert.deepEqual([why, ...r.onlyArchive.examples[why][0].also], want, JSON.stringify(rules));
+  }
+});
+
+test('archive only: on the list in the rows yet not replayed is unexplained (a fault); a row kept but named before it came is late-target', () => {
+  const {state} = history({skip: []});
+  const h = historyFacts(state), index = buildIndex(rows);
+  const at = T('2024-05-28T12:00:00Z'), times = new Map(batchCodes.map((c) => [c, at]));
+  const replay = replayAt(index, at).items;
+  const r = compareItems({archive: replay, replay: replay.filter((i) => i.id !== 'A2896/24'), times, index, rows, history: h});
+  assert.deepEqual(r.onlyArchive.reasons, {unexplained: 1});
+  assert.equal(r.onlyArchive.examples.unexplained[0].id, 'A2896/24');
+  // Y9656/25 at UHMM came 11 minutes after Y9997/25 cancelled it (LATE_TARGET_MS).
+  const late = T('2025-06-24T18:00:00Z');
+  const l = compareItems({archive: [made('Y9656/25', 'UHMM', 'Y9656/25 NOTAMN\r\nE)LATE', T('2025-06-24T16:41:00Z'))], replay: [], times: new Map([['UHMM', late]]), index, rows, history: h});
+  assert.deepEqual(l.onlyArchive.reasons, {'row-skipped:late-target': 1});
+});
+
+test('archive only: filed under another location counts only for rows issued by P', () => {
+  const {state} = history({skip: []});
+  const h = historyFacts(state), index = buildIndex(rows), withRow = [...rows, filedElsewhere];
+  const zbpe = {...replayAt(index, T('2024-05-28T12:00:00Z')).items.find((i) => i.id === 'A4069/23'), location: 'ZBPE'};
+  const at = (t) => compareItems({archive: [zbpe], replay: [], times: new Map([['ZBPE', T(t)]]), index, rows: withRow, history: h}).onlyArchive.reasons;
+  assert.deepEqual(at('2024-05-28T12:00:00Z'), {'other-location': 1});
+  assert.deepEqual(at('2023-12-21T00:00:00Z'), {'not-in-rows': 1}, 'the row filed elsewhere was issued 2023-12-22');
+});
+
+test('replay only: letterless (letterless=keep) and filed under another location the published list has', () => {
+  const {state} = history({skip: []});
+  const h = historyFacts(state), rules = {letterless: 'keep'}, index = buildIndex(rows, rules);
+  const at = T('2024-01-10T00:00:00Z'), times = new Map(batchCodes.map((c) => [c, at]));
+  const replay = replayAt(index, at).items;
+  const r = compareItems({archive: replay.filter((i) => i.id !== '0573/23'), replay, times, index, rows, history: h, rules});
+  assert.deepEqual(r.onlyReplay.reasons, {letterless: 1});
+  assert.equal(r.onlyReplay.examples.letterless[0].id, '0573/23');
+  // A4069/23 at ZSHA whose A) names ZBPE too; the published list has it at ZBPE only.
+  const base = buildIndex(rows), a4069 = replayAt(base, T('2024-05-28T12:00:00Z')).items.find((i) => i.id === 'A4069/23');
+  const both = {...a4069, text: a4069.text.replace(/A\)\s*ZSHA/, 'A)ZSHA ZBPE')};
+  const o = compareItems({archive: [{...a4069, location: 'ZBPE', text: 'A4069/23 NOTAMR A1367/23\r\nE)ELSEWHERE'}], replay: [both],
+    times: new Map([['ZSHA', T('2024-05-28T12:00:00Z')], ['ZBPE', T('2024-05-28T12:00:00Z')]]), index: base, rows, history: h});
+  assert.deepEqual(o.onlyReplay.reasons, {'other-location': 1});
+});
+
+test('a text that differs in white space only is counted apart, not in the distance', () => {
+  const {state} = history({skip: []});
+  const h = historyFacts(state), index = buildIndex(rows);
+  const at = T('2024-05-28T12:00:00Z'), times = new Map(batchCodes.map((c) => [c, at]));
+  const replay = replayAt(index, at).items;
+  const archive = clone(replay).map((i) => (i.id === 'A2896/24' ? {...i, text: i.text.replaceAll('\r\n', '\n')} : i));
+  const r = compareItems({archive, replay, times, index, rows, history: h});
+  assert.deepEqual([r.differ.count, r.differ.whitespaceOnly, r.differ.fields, r.distance], [0, 1, {'text-whitespace': 1}, 0]);
+});
+
+test('the series of a number; --at showing the same point twice compares it once', () => {
+  assert.deepEqual(['M0012/24', 'L0003/24A02', '3354/23', 'SWUU 1713', 'V0101/25'].map(seriesOf), ['M', 'L', '-', '?', 'V']);
+  const {state} = history();
+  const archive = archiveDir();
+  const pts = archivePoints(archive, historyFacts(state), [T('2024-08-06T00:00:00Z'), T('2024-06-01T06:00:00Z'), T('2024-08-05T23:00:00Z')]);
+  assert.deepEqual(pts.map((p) => p.buildAt), ['2024-06-01T05:14:34.000Z', '2024-08-05T13:14:34.000Z']);
 });
