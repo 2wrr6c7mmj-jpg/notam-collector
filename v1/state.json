@@ -8391,7 +8391,13 @@
    "at": "2026-12-11T15:19:09.480Z"
   }
  },
- "stopped": null,
+ "stopped": {
+  "at": "2026-12-11T15:22:33.981Z",
+  "reason": "failed: fetch failed",
+  "refused": false,
+  "retryNow": false,
+  "count": 1
+ },
  "updatedAt": "2026-12-11T15:19:09.480Z",
  "skipped": [
   {
