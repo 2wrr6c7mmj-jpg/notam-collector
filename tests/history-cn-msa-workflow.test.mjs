@@ -123,10 +123,10 @@ test('a backfill stopped for good fails its runs, so that someone hears of it', 
   const step = text.slice(at);
   assert.match(step, /if: \$\{\{ success\(\) && steps\.read\.outputs\.held == 'true' \}\}/);
   assert.match(step, /exit 1/);
-  // The reading step says held=true once the stops reach MAX_STOPS, and only then.
+  // The reading step says held=true once the stops reach MAX_STOPS, or a stop waits for a person.
   const {bureaus} = await import('../history/cn-msa.mjs');
   const {writeState, MAX_STOPS} = await import('../history/cn-backfill.mjs');
-  for (const [count, held] of [[MAX_STOPS, 'true'], [1, 'false']]) {
+  for (const [count, held, person] of [[MAX_STOPS, 'true', false], [1, 'false', false], [1, 'true', true]]) {
     const dir = tmp(), out = path.join(tmp(), 'out');
     writeFileSync(out, '');
     const ids = bureaus().map((b) => b.id);
@@ -134,7 +134,7 @@ test('a backfill stopped for good fails its runs, so that someone hears of it', 
       bureaus: ids, from: '2015-01-01', end: '2026-12-03', next: '2026-12-03',
       lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false, seen: []}])),
       pending: [], recent: {}, skipped: [], unread: {window: '', stops: 0}, days: {}, done: false,
-      stopped: {at: new Date().toISOString(), reason: 'failed: test', refused: false, retryNow: false, count},
+      stopped: {at: new Date().toISOString(), reason: 'failed: test', refused: false, retryNow: false, count, ...(person ? {person: true} : {})},
     });
     const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-transform-types', '--import', path.join(ROOT, 'runtime/register.mjs'), path.join(ROOT, 'history/cn-backfill.mjs'), '--dir', dir, '--output', out], {cwd: ROOT, encoding: 'utf8'});
     assert.equal(r.status, 0, r.stderr);

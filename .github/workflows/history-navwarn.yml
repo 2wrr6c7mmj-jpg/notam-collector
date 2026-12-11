@@ -9,7 +9,9 @@ run-name: history-navwarn-${{ github.event_name }}
 # (24 h after a refusal; a failure after a day was written in that run
 # does not wait); a run sleeps up to 90 minutes of that wait, then
 # reads or hands over. The schedule only restarts a broken chain. After 8
-# stops in a row the backfill stays stopped. A manual run with retry reads
+# stops in a row the backfill stays stopped; runs fail while it waits for a
+# person (also after unread articles stop it twice at one place, or a wrong
+# unread.passDay). A manual run with retry reads
 # at once, within that wait. Stop: set the repository variable NAVWARN_HISTORY
 # to "off" and cancel the running run.
 on:

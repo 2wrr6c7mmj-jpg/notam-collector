@@ -996,7 +996,7 @@ test('articles of one day stored as unreachable count as unread: the backfill st
 });
 
 test('a gone page that answers something else when read again keeps its first answer', async () => {
-  for (const second of [410, 502, {status: 302, location: 'https://www.msa.gov.cn/elsewhere.html'}]) {
+  for (const second of [410, {status: 302, location: 'https://www.msa.gov.cn/elsewhere.html'}]) {
     const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
     let first = true;
     const rows = [row('a2', '2024-12-02', 2), row('flap', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
@@ -1006,6 +1006,86 @@ test('a gone page that answers something else when read again keeps its first an
     assert.equal(r.state.done, true, `${JSON.stringify(second)}: ${r.stopped}`);
     assert.deepEqual(read(dir, '2024-12-02').map((x) => x.status), ['read', 'http-404']);
   }
+});
+
+test('a gone page that fails when read again holds its day like a failing article', async () => {
+  // 404, then 502 in the run, then the article: the day waits and gets the article.
+  {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    const answers = [404, 502];
+    const rows = [row('a2', '2024-12-02', 2), row('flap', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+    const {fetcher} = site({[SH.url]: rows}, {articles: {flap: () => answers.shift()}});
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+    let r = await backfill({...opts, search: quiet(fetcher, clock)});
+    assert.match(r.stopped, /flap\.html answered 502/);
+    assert.equal(read(dir, '2024-12-02'), null);
+    r = await backfill({...opts, search: quiet(fetcher, clock), retry: true});
+    assert.equal(r.state.done, true, r.stopped);
+    assert.deepEqual(read(dir, '2024-12-02').map((x) => x.status), ['read', 'read']);
+  }
+  // 404 and then 502 for good: after FAIL_RUNS runs over a day, the first answer is kept.
+  {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    let n = 0;
+    const rows = [row('a2', '2024-12-02', 2), row('flap', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+    const {fetcher} = site({[SH.url]: rows}, {articles: {flap: () => (n++ % 2 === 0 ? 404 : 502)}});
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+    let r;
+    for (let i = 0; i < 20 && !(r?.state.done); i++) {
+      r = await backfill({...opts, search: quiet(fetcher, clock)});
+      if (waitAfterStop(r.state.stopped) === Infinity) break;
+      clock.t += Math.max(waitAfterStop(r.state.stopped), 60000);
+    }
+    assert.equal(r.state.done, true, r.stopped);
+    assert.deepEqual(read(dir, '2024-12-02').map((x) => x.status), ['read', 'http-404']);
+  }
+});
+
+test('unread marks of the days before a day let pass do not stop the next day', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 21; i++) rows.push(row(`r${i}`, '2024-12-04', i));
+  for (let i = 0; i < 19; i++) rows.push(row(`g${i}`, '2024-12-04', 30 + i));
+  rows.push(row('x3', '2024-12-03', 60), row('x2', '2024-12-02', 61), row('o1', '2024-12-01', 62), row('old', '2024-11-30', 0));
+  const gone = Object.fromEntries(rows.filter((x) => /^(g|x)/.test(x.id)).map((x) => [x.id, 404]));
+  const {fetcher} = site({[SH.url]: rows}, {limit: 20, articles: gone});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-04', from: '2024-12-01'};
+  let r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.match(r.stopped, /day 2024-12-03,/);
+  const state = readState(dir);
+  state.unread.passDay = '2024-12-03';
+  state.unread.stops = 0;
+  state.stopped = null;
+  (await import('../history/cn-backfill.mjs')).writeState(dir, state);
+  r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.done, true, r.stopped);
+});
+
+test('a stop only a person can end says so: a wrong day to pass, or unread articles stopping again at one place', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 22; i++) rows.push(row(`e${i}`, '2024-12-02', i));
+  rows.push(row('o1', '2024-12-01', 50), row('old', '2024-11-30', 0));
+  const empty = {status: 200, body: '<html><head><meta name="PubDate" content="2024-12-02 10:00"></head><body></body></html>'};
+  const {fetcher} = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(rows.filter((x) => x.id.startsWith('e')).map((x) => [x.id, empty]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  let r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.stopped.person, undefined);
+  clock.t += waitAfterStop(r.state.stopped) + 60000;
+  r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.stopped.person, true);
+  const state = readState(dir);
+  state.unread.passDay = '2024-12-01';
+  state.unread.stops = 0;
+  state.stopped = null;
+  (await import('../history/cn-backfill.mjs')).writeState(dir, state);
+  r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.match(r.stopped, /unread\.passDay is/);
+  assert.equal(r.state.stopped.person, true);
 });
 
 test('a page gone for a moment is read again at the end of its day', async () => {

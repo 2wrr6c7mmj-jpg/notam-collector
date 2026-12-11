@@ -57,6 +57,8 @@ export const MAX_STOPS = 8;
 export class Refused extends Error {}
 /** Too many recent articles were not read: the parser or the site needs a look. Not retried at once, and counted across days written. */
 export class Unread extends Error {}
+/** A stop that waits for a person whatever the wait: a wrong state, say. */
+export class Person extends Error {}
 /** An answer a retry would not change (a 3xx not followed, or another 4xx). */
 export class Final extends Error {
   constructor(message, status, location) { super(message); this.status = status; this.location = location; }
@@ -214,7 +216,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   }
   try {
     const pass = state.unread.passDay;
-    if (pass !== undefined && pass !== state.next) throw new Error(`unread.passDay is ${JSON.stringify(pass)}: it has to be the day the backfill stopped at, ${state.next}`);
+    if (pass != null && pass !== state.next) throw new Person(`unread.passDay is ${JSON.stringify(pass)}: it has to be the day the backfill stopped at, ${state.next}`);
     const robots = await search.get(`${BASE}/robots.txt`, {missingOk: true});
     if (robots !== null) {
       for (const p of ['/html/cnmsa/hxaq/article/', '/0123456789abcdef.jhtml', ...sources.flatMap((s) => [new URL(s.url).pathname, new URL(pageUrl(s.url, 2)).pathname])]) {
@@ -374,8 +376,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           }
           inRow = 0;
           // Read this time: an article that only fails now and then does not
-          // add up to unreachable.
-          if (row.status !== 'unreachable') delete state.failing[p.url];
+          // add up to unreachable. (404 and 410 are read again below.)
+          if (!['unreachable', 'http-404', 'http-410'].includes(row.status)) delete state.failing[p.url];
           // A page that is gone stays gone; any other 3xx or 4xx, or a page
           // that is not an article, may be the site turning the reader away.
           const odd = (row.status.startsWith('http-') && !['http-404', 'http-410'].includes(row.status)) || row.status === 'not-article';
@@ -411,10 +413,18 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           else state.lastRead = {bureau: p.bureau, url: p.url, title: p.title, date: p.date, raw: p.raw};
           rows[i] = {...again, ...(row.late ? {late: true} : {}), readAt: new Date(now()).toISOString()};
         } catch (e) {
-          // Any other answer keeps the first one.
+          // Any other answer keeps the first one; a failure (5xx, no answer)
+          // holds the day as a failing article does, as long.
           if (e instanceof Refused) throw e;
+          if (e instanceof Final) continue;
+          const f = state.failing[row.url] || {runs: 0, since: new Date(now()).toISOString()};
+          f.runs++;
+          if (f.runs >= FAIL_RUNS && now() - Date.parse(f.since) >= FAIL_SPAN_MS && (await listStillReads(sources.find((s) => s.id === p.bureau))) && (await articlesStillRead())) continue;
+          state.failing[row.url] = f;
+          failed ||= e;
         }
       }
+      if (failed) throw failed;
       marks = rows.filter((r) => r.status !== 'attachment').map(mark).join('');
       // Only a full checkout has the day files; the workflow's stage step is
       // what keeps the branch append only.
@@ -432,7 +442,12 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
       state.unread.window = w;
       if (w.length === UNREAD_WINDOW && w.split('x').length - 1 <= 2) state.unread.stops = 0;
-      if (passDay) delete state.unread.passDay;
+      // The day let pass takes the unread marks before it along: they made
+      // the stop it was let past for.
+      if (passDay) {
+        delete state.unread.passDay;
+        state.unread.window = w.replaceAll('x', '.');
+      }
       state.next = addDays(day, -1);
       state.stopped = null;
       state.updatedAt = new Date(now()).toISOString();
@@ -452,7 +467,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       count = Math.max(count, state.unread.stops);
     }
     out.stopped = `${refused ? 'refused' : 'failed'}: ${e.message}`;
-    state.stopped = {at: new Date(now()).toISOString(), reason: out.stopped, refused, retryNow, ...(unread ? {unread: true} : {}), count};
+    // A stop only a person can end: a wrong state, or unread articles that
+    // stopped the backfill again at the same place after the wait.
+    const person = e instanceof Person || (unread && state.unread.stops >= 2);
+    state.stopped = {at: new Date(now()).toISOString(), reason: out.stopped, refused, retryNow, ...(unread ? {unread: true} : {}), ...(person ? {person: true} : {}), count};
     out.more = chain ? state.stopped.count < MAX_STOPS : retryNow;
   }
   writeState(dir, state);
@@ -484,5 +502,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(lines.join('\n'));
   if (a.summary) appendFileSync(a.summary, lines.join('\n\n') + '\n');
   if (r.stopped) console.log(`::warning::${r.stopped}`);
-  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\nheld=${waitAfterStop(s.stopped) === Infinity ? 'true' : 'false'}\n`);
+  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\nheld=${waitAfterStop(s.stopped) === Infinity || s.stopped?.person ? 'true' : 'false'}\n`);
 }
