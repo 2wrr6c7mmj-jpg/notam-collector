@@ -755,3 +755,15 @@ test('several articles of one day that keep failing do not stop the backfill for
   assert.equal(r.state.done, true, r.stopped);
   assert.deepEqual(read(dir, '2024-12-02').map((x) => x.status), ['read', 'unreachable', 'unreachable', 'unreachable', 'unreachable']);
 });
+
+test('real last pages of an old and a static list (2026-12-11) read every row, with or without warning words', () => {
+  for (const [id, file, n, oldest] of [['js', 'js-list-18.html', 11, '2016-04-15'], ['jx-local', 'jx-local-list-3.html', 8, '2015-11-09']]) {
+    const source = bureaus().find((b) => b.id === id);
+    const html = fixture(file);
+    const rows = listRows(html, source.url);
+    assert.equal(rows.length, n, id);
+    assert.equal(rows.at(-1).date, oldest, id);
+    assert.ok(rows.every((r) => r.date && !r.attachment), id);
+    assert.deepEqual(listRows(bare(html), source.url).map((r) => [r.url, r.date]), rows.map((r) => [r.url, r.date]), id);
+  }
+});
