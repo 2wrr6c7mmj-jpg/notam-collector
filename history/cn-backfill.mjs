@@ -316,16 +316,21 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
             row = await articleRow(html, p, source, now());
           } catch (e) {
             if (e instanceof Final) row = {...base, status: `http-${e.status}`, ...(e.location ? {location: e.location} : {})};
+            else if (e instanceof Refused) throw e;
             else {
               // An article that fails (5xx, no answer) in FAIL_RUNS runs while
               // its bureau's list reads is stored as unreachable, so that one
               // page does not hold the whole backfill.
               const runs = (state.failing[p.url] || 0) + 1;
-              if (!(runs >= FAIL_RUNS && !(e instanceof Refused) && (await listStillReads(source)))) {
+              if (!(runs >= FAIL_RUNS && (await listStillReads(source)))) {
                 state.failing[p.url] = runs;
                 throw e;
               }
               row = {...base, status: 'unreachable', error: String(e?.message || e).slice(0, 300)};
+              // Getting past it is progress: the stops before it do not count
+              // towards MAX_STOPS, or a few such articles on one day would
+              // stop the backfill for good.
+              state.stopped = null;
             }
           }
           // A page that is gone stays gone; any other 3xx or 4xx, or a page

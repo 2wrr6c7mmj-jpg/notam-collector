@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {bureaus, listSize, listRows, templateRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
+import {bureaus, listSize, listRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
 import {backfill, client, readState, waitAfterStop, MAX_STOPS, MAX_BACK, LATE_LIMIT, FAIL_RUNS} from '../history/cn-backfill.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/cn-msa/${name}`, import.meta.url), 'utf8');
@@ -683,14 +683,27 @@ test('more rows than LATE_LIMIT turning up after their day was written stop the 
   assert.equal(read(dir, '2024-12-02'), null);
 });
 
-test("a list page in the site's template whose titles have no warning words is read by the template", () => {
+const bare = (html) => html.replace(/航警|航通|航行警告|航行通告|IN[ -]FORCE|TOWING|MILITARY|CANCEL/gi, '作业').replace(/\b(CN|CE|CS|TJ|LN|HB|SD|LYG|JS|SH|ZJ|FJ|GD|SZ|GX|HN)(\s*\d+\s*)\//gi, '$1$2-');
+const firstRow = (html, change) => html.replace(/<li class="common_list main_list_li">[\s\S]*?<\/li>/, change);
+
+test("a list page whose titles have no warning words is read by the collector's parser, rows marked by the site's template", () => {
   const html = fixture('sh-list-115.html');
-  assert.deepEqual(templateRows(html, SH.url), listRows(html, SH.url));
-  const bare = html.replace(/航警|航通|航行警告|航行通告|IN[ -]FORCE|TOWING|MILITARY|CANCEL/gi, '作业').replace(/\b(CN|CE|CS|TJ|LN|HB|SD|LYG|JS|SH|ZJ|FJ|GD|SZ|GX|HN)(\s*\d+\s*)\//gi, '$1$2-');
-  const rows = listRows(bare, SH.url);
+  const plain = listRows(html, SH.url);
+  const rows = listRows(bare(html), SH.url);
   assert.equal(rows.length, 20);
-  assert.deepEqual(rows.map((r) => [r.url, r.date]), listRows(html, SH.url).map((r) => [r.url, r.date]));
-  assert.throws(() => listRows(bare.replace(/main_list_li/g, 'x'), SH.url), /container is missing/);
+  assert.deepEqual(rows.map((r) => [r.url, r.date, r.raw, r.title]), plain.map((r) => [r.url, r.date, r.raw, bare(r.title)]));
+  // A row with a time, a mark in its link or another class on its name reads as the parser reads it.
+  const timed = listRows(firstRow(bare(html), (li) => li.replace(/(\d{4}-\d{2}-\d{2})(\s*<\/span>)/, '$1 10:20$2')), SH.url);
+  assert.equal(timed.length, 20);
+  assert.equal(timed[0].date, '2024-12-06');
+  assert.equal(timed[1].url, plain[1].url);
+  assert.equal(listRows(firstRow(bare(html), (li) => li.replace('<span class="name">', '<i class="new"></i><span class="name ellipsis">')), SH.url).length, 20);
+  // No template rows, or two lists that both qualify: the parser's own error.
+  assert.throws(() => listRows(bare(html).replace(/main_list_li/g, 'x'), SH.url), /container is missing/);
+  const crumb = '<ul class="crumbs"><li><a href="/html/cnmsa/hxaq/article/2024/0123456789abcdef.html">沪航警1/24</a> 2024-12-01</li>';
+  assert.throws(() => listRows(html.replace('<ul class="crumbs">', crumb), SH.url), /ambiguous/);
+  // Another list that qualifies while the template's rows do not: not taken for the list.
+  assert.throws(() => listRows(bare(html).replace('<ul class="crumbs">', crumb), SH.url), /20 rows in the list template, 1 read by the parser/);
 });
 
 test(`an article that fails in ${FAIL_RUNS} runs while the list reads is stored as unreachable and the backfill goes on`, async () => {
@@ -711,4 +724,34 @@ test(`an article that fails in ${FAIL_RUNS} runs while the list reads is stored 
   const day = read(dir, '2024-12-02');
   assert.deepEqual(day.map((x) => [ids([x])[0], x.status]), [['a2', 'read'], ['bad', 'unreachable']]);
   assert.deepEqual(r.state.failing, {});
+});
+
+test('refusals of an article do not count towards storing it as unreachable', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [row('a2', '2024-12-02', 2), row('bad', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const answers = [403, 403, 403, 503];
+  const s = site({[SH.url]: rows});
+  const fetcher = async (url, init) => (url.endsWith('/bad.html') ? {status: answers.shift() ?? 503, headers: {get: () => null}, text: async () => ''} : s.fetcher(url, init));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  for (let i = 0; i < 3; i++) assert.match((await backfill({...opts, search: quiet(fetcher, clock), retry: true})).stopped, /^refused: /);
+  const r = await backfill({...opts, search: quiet(fetcher, clock), retry: true});
+  assert.match(r.stopped, /^failed: .*503/);
+  assert.equal(read(dir, '2024-12-02'), null);
+});
+
+test('several articles of one day that keep failing do not stop the backfill for good', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const bad = ['b1', 'b2', 'b3', 'b4'];
+  const rows = [row('a2', '2024-12-02', 2), ...bad.map((b, i) => row(b, '2024-12-02', 10 + i)), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const s = site({[SH.url]: rows}, {articles: Object.fromEntries(bad.map((b) => [b, 503]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  let r;
+  for (let i = 0; i < 20 && !(r?.state.done); i++) {
+    clock.t += 25 * 3600000;
+    r = await backfill({...opts, search: quiet(s.fetcher, clock)});
+  }
+  assert.equal(r.state.done, true, r.stopped);
+  assert.deepEqual(read(dir, '2024-12-02').map((x) => x.status), ['read', 'unreachable', 'unreachable', 'unreachable', 'unreachable']);
 });
