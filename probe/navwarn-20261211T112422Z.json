@@ -1,0 +1,307 @@
+[
+ {
+  "url": "https://www.msa.gov.cn/robots.txt",
+  "status": 404,
+  "final": "https://www.msa.gov.cn/robots.txt",
+  "type": "text/html",
+  "length": 146,
+  "title": "404 Not Found",
+  "links": [],
+  "text": "404 Not Found 404 Not Found nginx",
+  "forms": [],
+  "apis": []
+ },
+ {
+  "url": "https://www.msa.gov.cn/",
+  "status": 200,
+  "final": "https://www.msa.gov.cn/",
+  "type": "text/html",
+  "length": 64228,
+  "title": "中华人民共和国海事局",
+  "links": [],
+  "text": "中华人民共和国海事局 --> English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 通告 通知 为贯彻落实国务院办公厅关于建立政务服务“好差评”制度提高政务服务水平部署要求，交通运输部政务服务“好差评”系统9月30日起上线运行，政务服务全面接受办事企业和群众监督评价！ 点击进入政务服务“好差评”系统 维 护 公 告 网站维护公告 尊敬的用户： 本网站于8月03日22时至8月03日22时30分进行系统维护，维护期间，网站暂停访问及相关服务。由此给您带来不便，敬请谅解，感谢您的理解与支持！ 如有问题，请咨询400-010-0220 --> x 海事创新成果集中亮相第十八届国际交通技术与设备展览会 第15次中新海事局长会谈在山东青岛举行 2026年“我们一起去看海”全媒体宣传活动大连启动 2026年全国海事工作会议召开 中国-东盟干线集装箱船舶交通组织一体化交流研讨会在宁波召开 海事要闻 国际海事组织召开海上环境保护委员会第85届会议 12-09 国际航标组织理事会第五次会议在广州召开 共商全球导助航数字化与可持续发展 12-04 部海事局组织召开直属海事系统主要负责人务虚座谈 12-04 部海事局召开2026年12月份月度工作例会 12-03 喜报 | 海事系统在交通运输行业网络主播技能交流中斩获佳绩 11-26 一纸船检证书 激活航运活力 11-26 安全诚信航运公司等航运领域安全诚信主体纳入全国守信激励措施基础清单 11-13 通知公告 海事法规 船舶检验 船舶技术法规 人事信息 统计数据 财务•规划 招标信息 交通运输部 应急管理部关于加强内河交通安全工作的意见 2026-07-03 中华人民共和国海事局关于发布2026年度注册验船师资格考试成绩的公告 2026-12-10 中华人民共和国海事局关于发布《珠江口水域船舶定线制（2026年）》《珠江口水域船舶报告制（2026年）》的公告 2026-12-09 中华人民共和国海事局关于发布《宁波舟山港船舶定线制（2026年）》《宁波舟山港船舶报告制（2026年）》的公告 2026-12-09 中华人民共和国海事局关于发布《渤海海峡东部水域船舶定线制（2026年）》的公告 2026-12-09 中华人民共和国海事局关于发布《长江口船舶定线制（2026年）》《长江口船舶报告制（2026年）》的公告 2026-12-09 中华人民共和国海事局关于实施中国籍国际航行船舶内外贸航线“畅转快办”服务的通告 2026-12-08 现行有效海事规范性文件目录 生效日期：2026-03-23 --> 外国在华验船公司业务范围 2026-09-23 交通运输部海事局关于核定新疆维吾尔自治区船舶检验整体业务范围的函 2026-07-03 交通运输部海事局关于核定福建省渔业船舶检验整体业务范围的批复 2026-07-03 交通运输部海事局关于重庆市船舶检验业务范围的批复 2026-07-01 交通运输部海事局关于云南省地方海事局船舶检验机构资质的批复 2026-07-01 交通运输部海事局关于核定江苏省渔业船舶检验整体业务范围的批复 20",
+  "forms": [
+   "<form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/page/hsfg/queryList.jhtml",
+   "/assets/js/jquery.cycle.all.js",
+   "/assets/js/jquery-migrate-1.2.1.min.js"
+  ]
+ },
+ {
+  "url": "https://en.msa.gov.cn/",
+  "status": 200,
+  "final": "https://en.msa.gov.cn/",
+  "type": "text/html",
+  "length": 32858,
+  "title": "China Maritime Safety Administration",
+  "links": [
+   {
+    "href": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+    "text": "Navigational Warning"
+   }
+  ],
+  "text": "China Maritime Safety Administration --> China Maritime Safety Administration 中文 --> --> --> --> 微信扫一扫：分享 --> x --> --> --> --> --> --> --> 打开微信扫一扫 --> 分享至好友或朋友圈。 --> --> --> --> --> --> --> --> HOME ABOUT US NEWS SERVICES CONVENTION IMPLEMENTATION LEGISLATIONS X HOME ABOUT US NEWS SERVICES CONVENTION IMPLEMENTATION LEGISLATIONS --> --> --> --> 微信扫一扫：分享 --> x --> --> --> --> --> --> --> 打开微信扫一扫 --> 分享至好友或朋友圈。 --> --> --> --> --> --> --> 中文 Notice Website Maintenance Announcement Dear Users, Our website will undergo system maintenance from 22:00 to 22:30 on August 3rd. During this period, the website and its related services will be temporarily unavailable. We apologize for any inconvenience this may cause and appreciate your understanding and support! If you have any questions, please contact us at 400-010-0220. --> China Elected as New Chair of the East Asia Hydrographic Commission (EAHC). ‌The 14th China-Singapore Maritime Administrators’ Meeting Held in Jiangsu. ‌Chinese Delegation Concludes Fruitful Engagement at IMO III 11 Meeting. Read More > APEC Transportation Ministers Issue Joint Statement 23 Sep 2026 Read More > Chinese Delegation Successfully Concludes Participation in t... 12 Jun 2025 Read More > China MSA Delegation Attends the 20th Meeting of IALA Aids t... 09 Apr 2025 NEWS APEC Transportation Ministers Issue Joint Statement 23 Sep 2026 15th China-Singapore Maritime Directors-General Meeting Held in Qingdao, Shandong 11 Jun 2026 Chinese Delegation Delivers Them",
+  "forms": [
+   "<form class=\"header-search\" action=\"/page/search/index.jhtml\">",
+   "<form>"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/html/enmsa/newsList/index.html",
+   "/html/enmsa/newsList/article/2025/15f84c0914334d308fd4cf07e088f8bc.html",
+   "/html/enmsa/newsList/article/2025/30cfcb74f465467f95456d6540f44ac2.html",
+   "/html/enmsa/newsList/article/2025/bced2b9f03b842c8a263938e66f4348e.html",
+   "/html/enmsa/newsList/article/2026/8afa70849d30447f915e38915e4598eb.html",
+   "/html/enmsa/newsList/article/2025/c53dde48fd3e49ffb3bca3296c6019cb.html",
+   "/html/enmsa/newsList/article/2025/562c9e9f055c4bb2a999405c8de5c7e8.html",
+   "/html/enmsa/newsList/article/2026/eeb804c7d7d645f1a8c93d0b2d6f9a95.html",
+   "/html/enmsa/newsList/article/2026/495dd2c46c8d4477828e9c90e21ca3aa.html",
+   "/html/enmsa/newsList/article/2026/2d49caf25093484ca9c61c6d95ead009.html",
+   "/html/enmsa/newsList/article/2026/0f54bf19a074474fb955141f14ae9d43.html",
+   "/assets/js/jquery.qrcode.min.js"
+  ]
+ },
+ {
+  "url": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+  "status": 200,
+  "final": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+  "type": "text/html;charset=utf-8",
+  "length": 54547,
+  "title": "上海海事局 - 中华人民共和国海事局",
+  "links": [
+   {
+    "href": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+    "text": "航行警告"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/d4c0409645a64d0d89bd1a3145498f00.html",
+    "text": "拖带作业—沪航警1024/26 2026-12-11"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/d6eb2a3a0cca4032a098313059ccdc80.html",
+    "text": "浮标撤除—沪航警1023/26 2026-12-11"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/58c6ae2ea2314727b938c937936f0d13.html",
+    "text": "装载大件船舶—沪航警1022/26 2026-12-11"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/42d2409001f44aa5ab5185a7c6d7e40b.html",
+    "text": "有效航警简报—东部航警46/26 2026-12-11"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/8444ef39bf1f47839b2d240969c6d4b4.html",
+    "text": "LNG船舶—沪航警1021/26 2026-12-10"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/dcc1fe7b8d9f4ace97f82d4993c44f84.html",
+    "text": "装载大件船舶—沪航警1020/26 2026-12-10"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/5d98ed7794c54945a44a1fdf1cb05bdd.html",
+    "text": "灯浮移位—沪航警1019/26 2026-12-10"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/84c629d8ef5c41618e1db5032c930dd0.html",
+    "text": "人员落水—沪航警1018/26 2026-12-09"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/742378d565114850b8c8e56f29c3ddc9.html",
+    "text": "试航船舶—沪航警1017/26 2026-12-09"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/09df8cbb056f4a769bce2749d2f07d33.html",
+    "text": "拖带作业—沪航警1016/26 2026-12-09"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/2670590ef59944bf916edcbb41cf4b64.html",
+    "text": "拖带作业—沪航警1015/26 2026-12-09"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/2637af9b7b12484d867aeac95a1c110f.html",
+    "text": "装载大件船舶—沪航警1014/26 2026-12-09"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/7268aca7ded048ddacc81f35c81ec26e.html",
+    "text": "装载大件船舶—沪航警1013/26 2026-12-09"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/b08d8b7a96534c67b407e03af500f49f.html",
+    "text": "LNG船舶—沪航警1012/26 2026-12-08"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/c901f5d72b084fb9aefac0532ec4b401.html",
+    "text": "LNG加注作业—沪航警1011/26 2026-12-08"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/48c5810cb026471f975a06e65742fab5.html",
+    "text": "水深变浅—沪航警1010/26 2026-12-08"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/a6e0c2d320ee4886a63feab04d58a2b4.html",
+    "text": "LNG加注作业—沪航警1009/26 2026-12-06"
+   },
+   {
+    "href": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/980e84841dbf402d8bd60ed77faf54f7.html",
+    "text": "拖带作业—沪航警1008/26 2026-12-06"
+   }
+  ],
+  "text": "上海海事局 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 气象信息 北部海区 东部海区 南部海区 航行警告 上海海事局 天津海事局 辽宁海事局 河北海事局 山东海事局 浙江海事局 福建海事局 广东海事局 广西海事局 海南海事局 长江海事局 江苏海事局 深圳海事局 连云港海事局 江苏省地方海事局 江西省地方海事局 航行通告 上海海事局 天津海事局 辽宁海事局 河北海事局 山东海事局 浙江海事局 福建海事局 广东海事局 广西海事局 海南海事局 长江海事局 江苏海事局 黑龙江海事局 深圳海事局 连云港海事局 重庆市地方海事局 江苏省地方海事局 浙江省地方海事局 江西省地方海事局 湖北省地方海事局 标题 发布时间 拖带作业—沪航警1024/26 2026-12-11 LIGHT BUOY WITHDRAWN—SH28/26 2026-12-11 浮标撤除—沪航警1023/26 2026-12-11 装载大件船舶—沪航警1022/26 2026-12-11 有效航警简报—东部航警46/26 2026-12-11 IN－FORCE BULLETIN—CE46/26 2026-12-11 LNG船舶—沪航警1021/26 2026-12-10 装载大件船舶—沪航警1020/26 2026-12-10 灯浮移位—沪航警1019/26 2026-12-10 人员落水—沪航警1018/26 2026-12-09 试航船舶—沪航警1017/26 2026-12-09 拖带作业—沪航警1016/26 2026-12-09 拖带作业—沪航警1015/26 2026-12-09 装载大件船舶—沪航警1014/26 2026-12-09 装载大件船舶—沪航警1013/26 2026-12-09 LNG船舶—沪航警1012/26 2026-12-08 LNG加注作业—沪航警1011/26 2026-12-08 水深变浅—沪航警1010/26 2026-12-08 LNG加注作业—沪航警1009/26 2026-12-06 拖带作业—沪航警1008/26 2026-12-06",
+  "forms": [
+   "<form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/assets/js/jquery.cycle.all.js",
+   "/assets/js/jquery-migrate-1.2.1.min.js"
+  ]
+ },
+ {
+  "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/d4c0409645a64d0d89bd1a3145498f00.html",
+  "status": 200,
+  "final": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/d4c0409645a64d0d89bd1a3145498f00.html",
+  "type": "text/html",
+  "length": 24167,
+  "title": "拖带作业—沪航警1024/26 - 中华人民共和国海事局",
+  "links": [
+   {
+    "href": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+    "text": "航行警告"
+   }
+  ],
+  "text": "拖带作业—沪航警1024/26 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 拖带作业—沪航警1024/26 来源：上海海事局 文号：沪航警1024/26 发布时间：2026-12-11 18:01 [字体： 大 中 小 ] 分享到：&nbsp;&nbsp; 沪航警1024/26，长江口，12月12日0900时稳强8轮由稳强拖3098轮等4艘拖轮拖带由宝山灯浮下行靠长兴中远海运船厂，拖带总长160米宽63米，希各航船注意。 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。",
+  "forms": [
+   "<form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/assets/js/jquery.cycle.all.js",
+   "/assets/js/jquery-migrate-1.2.1.min.js",
+   "/assets/js/jquery.jqprint-0.3.js",
+   "/assets/js/jquery.qrcode.min.js"
+  ]
+ },
+ {
+  "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/d6eb2a3a0cca4032a098313059ccdc80.html",
+  "status": 200,
+  "final": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/d6eb2a3a0cca4032a098313059ccdc80.html",
+  "type": "text/html",
+  "length": 24268,
+  "title": "浮标撤除—沪航警1023/26 - 中华人民共和国海事局",
+  "links": [
+   {
+    "href": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+    "text": "航行警告"
+   }
+  ],
+  "text": "浮标撤除—沪航警1023/26 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 浮标撤除—沪航警1023/26 来源：上海海事局 文号：沪航警1023/26 发布时间：2026-12-11 18:01 [字体： 大 中 小 ] 分享到：&nbsp;&nbsp; 沪航警1023/26，长江口，沉船晟翔77已清障，现撤除W254号灯浮（位置：31-02.68N122-28.75E）、W255号灯浮（位置：31-01.79N122-28.64E）及SHENGXIANG77WRECK虚拟AIS航标（位置：31-02.22N122-28.64E，MMSI：994136521）。请各航船注意。撤销沪航警834/26、沪航警872/26 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。",
+  "forms": [
+   "<form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/assets/js/jquery.cycle.all.js",
+   "/assets/js/jquery-migrate-1.2.1.min.js",
+   "/assets/js/jquery.jqprint-0.3.js",
+   "/assets/js/jquery.qrcode.min.js"
+  ]
+ },
+ {
+  "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/58c6ae2ea2314727b938c937936f0d13.html",
+  "status": 200,
+  "final": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/58c6ae2ea2314727b938c937936f0d13.html",
+  "type": "text/html",
+  "length": 24193,
+  "title": "装载大件船舶—沪航警1022/26 - 中华人民共和国海事局",
+  "links": [
+   {
+    "href": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+    "text": "航行警告"
+   }
+  ],
+  "text": "装载大件船舶—沪航警1022/26 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 装载大件船舶—沪航警1022/26 来源：上海海事局 文号：沪航警1022/26 发布时间：2026-12-11 18:01 [字体： 大 中 小 ] 分享到：&nbsp;&nbsp; 沪航警1022/26，长江口，12月12日0730时香港籍振华28轮离长兴振华基地南槽航道出口前往贝宁，左舷超出舷外64.85米右舷超出舷外25.59米超出部分距水面高度43.26米，希各航船注意。 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。",
+  "forms": [
+   "<form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/assets/js/jquery.cycle.all.js",
+   "/assets/js/jquery-migrate-1.2.1.min.js",
+   "/assets/js/jquery.jqprint-0.3.js",
+   "/assets/js/jquery.qrcode.min.js"
+  ]
+ },
+ {
+  "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/42d2409001f44aa5ab5185a7c6d7e40b.html",
+  "status": 200,
+  "final": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/42d2409001f44aa5ab5185a7c6d7e40b.html",
+  "type": "text/html",
+  "length": 24302,
+  "title": "有效航警简报—东部航警46/26 - 中华人民共和国海事局",
+  "links": [
+   {
+    "href": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+    "text": "航行警告"
+   }
+  ],
+  "text": "有效航警简报—东部航警46/26 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 有效航警简报—东部航警46/26 来源：上海海事局 文号：东部航警46/26 发布时间：2026-12-11 10:16 [字体： 大 中 小 ] 分享到：&nbsp;&nbsp; 东部航警46/26 1.东海,截至2026年12月10日2400时, 仍有效的航行警告编号为: 2026年：云航警:174, 177, 195; 沪航警:1015, 1018, 1019, 1020; 浙航警:1112; 闽航警:216, 226, 227。 2.注意事项: 所有航行警告均可在海事通APP和交通运输部海事局官网“航行安全”栏获取。 3.撤销东部航警45/26。 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。",
+  "forms": [
+   "<form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/assets/js/jquery.cycle.all.js",
+   "/assets/js/jquery-migrate-1.2.1.min.js",
+   "/assets/js/jquery.jqprint-0.3.js",
+   "/assets/js/jquery.qrcode.min.js"
+  ]
+ },
+ {
+  "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/8444ef39bf1f47839b2d240969c6d4b4.html",
+  "status": 200,
+  "final": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/8444ef39bf1f47839b2d240969c6d4b4.html",
+  "type": "text/html",
+  "length": 24152,
+  "title": "LNG船舶—沪航警1021/26 - 中华人民共和国海事局",
+  "links": [
+   {
+    "href": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+    "text": "航行警告"
+   }
+  ],
+  "text": "LNG船舶—沪航警1021/26 - 中华人民共和国海事局 English 首页 机构职能 机构职责 领导介绍 内设机构 直属单位 政府信息公开 法定主动公开内容 政府信息公开指南 政府信息公开制度 政府信息公开年报 依申请公开 互联网+政务 我要办事 在线查询 海船开航“一件事”全国实施 航行安全 AIS信息服务 安全信息 北极航道 安全知识 潮汐查询 搜救辅助 海图改正通告 海图服务 事故教训 海事履约 互动交流 在线访谈 政策法规解读 网上咨询 意见征集·在线调查 局长信箱 投诉举报 海事数据 首页 航行安全 安全信息 航行警告 上海海事局 LNG船舶—沪航警1021/26 来源：上海海事局 文号：沪航警1021/26 发布时间：2026-12-10 18:49 [字体： 大 中 小 ] 分享到：&nbsp;&nbsp; 沪航警1021/26，杭州湾，12月11日0700时液化天然气船淮河能源启航轮离洋山LNG码头过Y22灯浮出口，希各航船注意。 收藏 打印本页 关闭窗口 下载PDF文件 分享到微信朋友圈 x 打开微信，点击底部的“发现”， 使用“扫一扫”即可将网页分享至朋友圈。",
+  "forms": [
+   "<form action=\"/page/search/index.jhtml\" method=\"get\" target=\"_blank\">"
+  ],
+  "apis": [
+   "/assets/js/jquery.js",
+   "/assets/js/jquery.cycle.all.js",
+   "/assets/js/jquery-migrate-1.2.1.min.js",
+   "/assets/js/jquery.jqprint-0.3.js",
+   "/assets/js/jquery.qrcode.min.js"
+  ]
+ },
+ {
+  "url": "https://structure.mil.ru/robots.txt",
+  "error": "UND_ERR_CONNECT_TIMEOUT"
+ },
+ {
+  "url": "https://structure.mil.ru/structure/forces/hydrographic.htm",
+  "error": "UND_ERR_CONNECT_TIMEOUT"
+ },
+ {
+  "url": "https://structure.mil.ru/structure/forces/hydrographic/info/notices.htm",
+  "error": "UND_ERR_CONNECT_TIMEOUT"
+ },
+ {
+  "url": "https://function.mil.ru/",
+  "error": "ENOTFOUND"
+ },
+ {
+  "url": "https://gunio.mil.ru/",
+  "error": "ENOTFOUND"
+ }
+]
