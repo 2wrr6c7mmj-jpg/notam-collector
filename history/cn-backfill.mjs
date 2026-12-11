@@ -317,8 +317,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       const late = take.filter((p) => p.date > day).length;
       if (late > LATE_LIMIT) throw new Error(`${late} rows of ${day} came after their own day was written; a list is being read again`);
       const rows = [];
-      // Whether each article was read (r), not read (x) or gone (g: 404,
-      // 410), added to the window once the day is written.
+      // Whether each article was read (r) or not (x), added to the window
+      // once the day is written. 404 and 410 count as not read, unless a
+      // person has looked and let the day's pass (unread.passGone).
+      const passGone = state.unread.passGone === day;
       let marks = '';
       // The first failure of an article this day, and failures in a row: the
       // day's other articles are read on, so that its failing articles count
@@ -351,13 +353,21 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
               if (!(f.runs >= FAIL_RUNS && now() - Date.parse(f.since) >= FAIL_SPAN_MS && (await listStillReads(source)) && (await articlesStillRead()))) {
                 state.failing[p.url] = f;
                 failed ||= e;
-                if (++inRow >= 3) throw e;
+                // Three in a row: go on only while the last article read
+                // still reads, or articles in general are failing.
+                if (++inRow >= 3) {
+                  if (!(await articlesStillRead())) throw e;
+                  inRow = 0;
+                }
                 continue;
               }
               row = {...base, status: 'unreachable', error: String(e?.message || e).slice(0, 300)};
             }
           }
           inRow = 0;
+          // Read this time: an article that only fails now and then does not
+          // add up to unreachable.
+          if (row.status !== 'unreachable') delete state.failing[p.url];
           // A page that is gone stays gone; any other 3xx or 4xx, or a page
           // that is not an article, may be the site turning the reader away.
           const odd = (row.status.startsWith('http-') && !['http-404', 'http-410'].includes(row.status)) || row.status === 'not-article';
@@ -367,18 +377,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         }
         // 404 and 410 count as not read too: a site that loses its articles
         // all at once stops the backfill rather than fill days with them.
-        // While the list and the last article read still read, though, those
-        // are taken for articles the site really removed, and stop counting.
         if (row.status !== 'attachment') {
-          marks += row.status === 'read' ? 'r' : ['http-404', 'http-410'].includes(row.status) ? 'g' : 'x';
-          let w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
-          let bad = w.replace(/[r.]/g, '').length;
-          if (bad >= UNREAD_LIMIT && w.includes('g') && (await listStillReads(source)) && (await articlesStillRead())) {
-            marks = marks.replaceAll('g', '.');
-            state.unread.window = state.unread.window.replaceAll('g', '.');
-            w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
-            bad = w.replace(/[r.]/g, '').length;
-          }
+          marks += row.status === 'read' ? 'r' : passGone && ['http-404', 'http-410'].includes(row.status) ? '.' : 'x';
+          const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
+          const bad = w.split('x').length - 1;
           if (bad >= UNREAD_LIMIT) throw new Unread(`${bad} of the last ${w.length} articles were not read (at ${p.url}, ${row.status}); the parser or the site needs a look`);
         }
         if (p.date > day) row.late = true;
@@ -401,7 +403,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       state.pending = state.pending.filter((p) => p.date < day);
       const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
       state.unread.window = w;
-      if (w.length === UNREAD_WINDOW && w.replace(/[r.]/g, '').length <= 2) state.unread.stops = 0;
+      if (w.length === UNREAD_WINDOW && w.split('x').length - 1 <= 2) state.unread.stops = 0;
+      if (passGone) delete state.unread.passGone;
       state.next = addDays(day, -1);
       state.stopped = null;
       state.updatedAt = new Date(now()).toISOString();
@@ -415,8 +418,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     let count = (state.stopped?.count || 0) + 1;
     if (unread) {
       // Days written in between do not reset this count; a clean stretch of articles does.
+      // The window keeps the days written, so a run that goes on after the
+      // wait stops again at the same article unless it now reads.
       state.unread.stops = (state.unread.stops || 0) + 1;
-      state.unread.window = '';
       count = Math.max(count, state.unread.stops);
     }
     out.stopped = `${refused ? 'refused' : 'failed'}: ${e.message}`;
