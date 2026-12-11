@@ -35,7 +35,7 @@ export const RECENT_DAYS = 45;
 export const SEEN_URLS = 100;
 /** A list page read longer ago than this is read again before the next one: rows removed above it move rows up past it. */
 export const REREAD_MS = 10 * 60000;
-/** The backfill stops when this many of the last UNREAD_WINDOW articles (404 and 410 aside) were not read. */
+/** The backfill stops when this many of the last UNREAD_WINDOW articles (attachments aside) were not read. */
 export const UNREAD_WINDOW = 40;
 export const UNREAD_LIMIT = 20;
 /** The page kept with a row whose body was not read, to read it again later. */
@@ -46,6 +46,8 @@ export const MAX_BACK = 10;
 export const LATE_LIMIT = 50;
 /** Runs an article may fail in (after the client's own retries) before it is stored as unreachable. */
 export const FAIL_RUNS = 3;
+/** …and over at least this long, so that an outage of a few hours does not count. */
+export const FAIL_SPAN_MS = 24 * 3600000;
 /** After a stop, runs wait 3 h, doubling to 24 h (at least 24 h after a refusal); after MAX_STOPS stops in a row the backfill stays stopped. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
@@ -190,7 +192,21 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     try {
       const html = await search.get(source.url);
       return listRows(html, source.url).length > 0;
-    } catch {
+    } catch (e) {
+      if (e instanceof Refused) throw e;
+      return false;
+    }
+  }
+  // Whether articles in general still read: the last article read is read
+  // again. Without one, nothing shows that the failure is a single page's.
+  async function articlesStillRead() {
+    const last = state.lastRead;
+    if (!last) return false;
+    try {
+      const html = await search.get(last.url, {article: true});
+      return (await articleRow(html, last, sources.find((s) => s.id === last.bureau) || sources[0], now())).status === 'read';
+    } catch (e) {
+      if (e instanceof Refused) throw e;
       return false;
     }
   }
@@ -318,12 +334,15 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
             if (e instanceof Final) row = {...base, status: `http-${e.status}`, ...(e.location ? {location: e.location} : {})};
             else if (e instanceof Refused) throw e;
             else {
-              // An article that fails (5xx, no answer) in FAIL_RUNS runs while
-              // its bureau's list reads is stored as unreachable, so that one
-              // page does not hold the whole backfill.
-              const runs = (state.failing[p.url] || 0) + 1;
-              if (!(runs >= FAIL_RUNS && (await listStillReads(source)))) {
-                state.failing[p.url] = runs;
+              // An article that fails (5xx, no answer) in FAIL_RUNS runs over at
+              // least FAIL_SPAN_MS, while its bureau's list and the last article
+              // read still read, is stored as unreachable, so that one page does
+              // not hold the whole backfill. A failure of articles in general
+              // stops the backfill as any failure does.
+              const f = state.failing[p.url] || {runs: 0, since: new Date(now()).toISOString()};
+              f.runs++;
+              if (!(f.runs >= FAIL_RUNS && now() - Date.parse(f.since) >= FAIL_SPAN_MS && (await listStillReads(source)) && (await articlesStillRead()))) {
+                state.failing[p.url] = f;
                 throw e;
               }
               row = {...base, status: 'unreachable', error: String(e?.message || e).slice(0, 300)};
@@ -338,8 +357,11 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           const odd = (row.status.startsWith('http-') && !['http-404', 'http-410'].includes(row.status)) || row.status === 'not-article';
           if (odd && !(await listStillReads(source))) throw new Refused(`${p.url} answered ${row.status}, and the ${source.id} list does not read either`);
           if (html && ['no-body', 'parse-error', 'not-article'].includes(row.status)) row.html = String(html).slice(0, KEEP_HTML);
+          if (row.status === 'read') state.lastRead = {bureau: p.bureau, url: p.url, title: p.title, date: p.date, raw: p.raw};
         }
-        if (!['attachment', 'http-404', 'http-410'].includes(row.status)) {
+        // 404 and 410 count as not read too: a site that loses its articles
+        // all at once stops the backfill rather than fill days with them.
+        if (row.status !== 'attachment') {
           marks += row.status === 'read' ? 'r' : 'x';
           const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
           const bad = w.split('x').length - 1;

@@ -57,7 +57,8 @@ function site(lists, {limit = 2, articles = {}} = {}) {
       if (m && url.startsWith(base.replace(/index\.jhtml$/, ''))) return res(200, listHtml(rows, Number(m[1] || 1)));
     }
     const id = url.match(/\/(\w+)\.html$/)?.[1] || url.match(/^https:\/\/www\.msa\.gov\.cn\/(\w+)\.jhtml$/)?.[1];
-    const article = url.endsWith('.jhtml') ? articles[`${id}.jhtml`] : articles[id];
+    const given = url.endsWith('.jhtml') ? articles[`${id}.jhtml`] : articles[id];
+    const article = typeof given === 'function' ? given() : given;
     if (typeof article === 'number') return res(article);
     if (article) return res(article.status, article.body, article.location);
     for (const rows of Object.values(lists)) {
@@ -712,11 +713,13 @@ test(`an article that fails in ${FAIL_RUNS} runs while the list reads is stored 
   const s = site({[SH.url]: rows}, {articles: {bad: 503}});
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
   const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  const bad = 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/bad.html';
   for (let i = 1; i < FAIL_RUNS; i++) {
     const r = await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
     assert.match(r.stopped, /^failed: .*bad\.html answered 503/);
-    assert.equal(r.state.failing[`https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/bad.html`], i);
+    assert.equal(r.state.failing[bad].runs, i);
     assert.equal(read(dir, '2024-12-02'), null);
+    clock.t += 13 * 3600000;
   }
   const r = await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
   assert.equal(r.stopped, null);
@@ -724,6 +727,99 @@ test(`an article that fails in ${FAIL_RUNS} runs while the list reads is stored 
   const day = read(dir, '2024-12-02');
   assert.deepEqual(day.map((x) => [ids([x])[0], x.status]), [['a2', 'read'], ['bad', 'unreachable']]);
   assert.deepEqual(r.state.failing, {});
+});
+
+test('an article failing in many runs within a day is not stored as unreachable yet', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [row('a2', '2024-12-02', 2), row('bad', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const s = site({[SH.url]: rows}, {articles: {bad: 503}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  let r;
+  for (let i = 0; i < FAIL_RUNS + 3; i++) {
+    r = await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+    clock.t += 3 * 3600000;
+  }
+  assert.match(r.stopped, /^failed: .*bad\.html answered 503/);
+  assert.equal(read(dir, '2024-12-02'), null);
+});
+
+test('articles that all fail while the lists read are not stored as unreachable, and the backfill stops for good', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let d = 2; d >= 1; d--) for (let k = 0; k < 4; k++) rows.push(row(`a${d}${k}`, `2024-12-0${d}`, d * 10 + k));
+  rows.push(row('old', '2024-11-30', 0));
+  const down = Object.fromEntries(rows.map((x) => [x.id, 503]));
+  const s = site({[SH.url]: rows}, {limit: 20, articles: down});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  // Also after one article was read once: the article read last is read again and fails too.
+  const first = site({[SH.url]: rows}, {limit: 20, articles: {...down, a20: undefined}});
+  let r = await backfill({...opts, search: quiet(first.fetcher, clock)});
+  assert.equal(r.state.lastRead.url.endsWith('/a20.html'), true);
+  for (let i = 0; i < 40; i++) {
+    if (waitAfterStop(r.state.stopped) === Infinity) break;
+    clock.t += waitAfterStop(r.state.stopped) + 60000;
+    r = await backfill({...opts, search: quiet(s.fetcher, clock)});
+  }
+  const stored = ['2024-12-02', '2024-12-01'].flatMap((d) => read(dir, d) || []).filter((x) => x.status === 'unreachable');
+  assert.deepEqual(stored, []);
+  assert.ok(r.state.stopped?.count >= MAX_STOPS, JSON.stringify(r.state.stopped));
+});
+
+test('an outage of every article for longer than a day leaves no unreachable row once it ends', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let d = 2; d >= 1; d--) for (let k = 0; k < 4; k++) rows.push(row(`a${d}${k}`, `2024-12-0${d}`, d * 10 + k));
+  rows.push(row('old', '2024-11-30', 0));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const until = clock.t + 30 * 3600000;
+  const outage = () => (clock.t < until ? 503 : undefined);
+  const s = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(rows.map((x) => [x.id, outage]))});
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  let r;
+  for (let i = 0; i < 40 && !(r?.state.done); i++) {
+    r = await backfill({...opts, search: quiet(s.fetcher, clock)});
+    clock.t += Math.max(waitAfterStop(r.state.stopped), 60000);
+  }
+  assert.equal(r.state.done, true, r.state.stopped);
+  const notRead = ['2024-12-02', '2024-12-01'].flatMap((d) => read(dir, d) || []).filter((x) => x.status !== 'read');
+  assert.deepEqual(notRead, []);
+});
+
+test('articles that answer 404 all at once stop the backfill like other unread articles', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let d = 5; d >= 1; d--) for (let i = 0; i < 15; i++) rows.push(row(`d${d}x${i}`, `2024-12-0${d}`, i));
+  rows.push(row('old', '2024-11-30', 0));
+  const {fetcher} = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(rows.map((r) => [r.id, 404]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-05', from: '2024-12-01'});
+  assert.match(r.stopped, /^failed: 20 of the last \d+ articles were not read/);
+  assert.equal(r.state.stopped.unread, true);
+});
+
+test('a refusal while checking that the list still reads stops as a refusal, not as an unreachable article', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [row('a2', '2024-12-02', 2), row('bad', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const s = site({[SH.url]: rows}, {articles: {bad: 503}});
+  const fetcher = s.fetcher;
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  for (let i = 1; i < FAIL_RUNS; i++) {
+    await backfill({...opts, search: quiet(fetcher, clock), retry: true});
+    clock.t += 13 * 3600000;
+  }
+  // Once the article has failed again, the check of the list meets a refusal.
+  let failed = false;
+  const once = async (url, init) => {
+    if (url.endsWith('/bad.html')) failed = true;
+    if (failed && url.endsWith('.jhtml')) return {status: 403, headers: {get: () => null}, text: async () => ''};
+    return s.fetcher(url, init);
+  };
+  const r = await backfill({...opts, search: quiet(once, clock), retry: true});
+  assert.match(r.stopped, /^refused: /);
+  assert.equal(read(dir, '2024-12-02'), null);
 });
 
 test('refusals of an article do not count towards storing it as unreachable', async () => {
@@ -748,9 +844,10 @@ test('several articles of one day that keep failing do not stop the backfill for
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
   const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
   let r;
-  for (let i = 0; i < 20 && !(r?.state.done); i++) {
-    clock.t += 25 * 3600000;
+  for (let i = 0; i < 40 && !(r?.state.done); i++) {
     r = await backfill({...opts, search: quiet(s.fetcher, clock)});
+    if (waitAfterStop(r.state.stopped) === Infinity) break;
+    clock.t += Math.max(waitAfterStop(r.state.stopped), 60000);
   }
   assert.equal(r.state.done, true, r.stopped);
   assert.deepEqual(read(dir, '2024-12-02').map((x) => x.status), ['read', 'unreachable', 'unreachable', 'unreachable', 'unreachable']);
