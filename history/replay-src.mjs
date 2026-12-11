@@ -4,9 +4,13 @@
 // rows in force at a time P are picked, and the locations go through
 // codePayload (site/lib/nms-store.ts) as records fetched at P. Nothing is
 // read from the network or written; the same rows, rules and P give the same
-// output whatever the clock says. (codePayload's NOTAMR/NOTAMC check reads the
-// clock, but it marks only a notice listed together with the NOTAMR or NOTAMC
-// that names it, and recordsAt refuses such a set; site/lib stays unchanged.)
+// output whatever the clock says, unless the clock is set before the rows.
+// (codePayload's NOTAMR/NOTAMC check reads the clock and marks a notice listed
+// together with the NOTAMR or NOTAMC that names it; a target arriving within
+// LATE_TARGET_MS after it is kept off the list and recordsAt refuses such a
+// pair, so the mark can only come with a clock earlier than the NOTAMR or
+// NOTAMC. In the rows read so far no such pair is listed; site/lib stays
+// unchanged.)
 //
 // Where the FAA list and these rows may differ (EST, NOTAMC, multipart
 // NOTAMs, numbers without a series letter) the choice is one entry of RULES,
@@ -68,7 +72,7 @@ export function checkRules(rules = RULES) {
   if (rules === RULES) return RULES;
   if (!rules || typeof rules !== 'object') throw new Error('rules must be an object');
   for (const [name, value] of Object.entries(rules)) {
-    const ok = CHOICES[name];
+    const ok = Object.hasOwn(CHOICES, name) ? CHOICES[name] : null;
     if (!ok) throw new Error(`Unknown rule ${name} (rules: ${Object.keys(CHOICES).join(', ')})`);
     if (Array.isArray(ok) ? !ok.includes(value) : !ok(value)) throw new Error(`Rule ${name} cannot be ${JSON.stringify(value)}`);
   }
@@ -274,7 +278,14 @@ export function buildIndex(rows, rules = RULES) {
     const prev = latest.get(key);
     if (prev && prev.kind === n.kind && prev.ref === n.ref && sameText(prev.text, n.text)) { resent++; continue; }
     const by = named.get(nk);
-    if (by !== undefined && n.issued - by <= LATE_TARGET_MS) { lateTarget++; continue; }
+    if (by !== undefined && n.issued - by <= LATE_TARGET_MS) {
+      // A target that arrived after the NOTAMR/NOTAMC naming it stays off the
+      // list; when it is itself a NOTAMR/NOTAMC, what it replaces or cancels
+      // still comes off.
+      lateTarget++;
+      if (n.ref && (n.kind === 'R' || n.kind === 'C')) for (const k of byNumber.get(`${n.location}|${n.ref}`) || []) remove(latest.get(k), n);
+      continue;
+    }
     const listUntil = n.endKind === 'notamc' || n.endKind === 'time' || (n.endKind === 'est' && rules.estAfterEnd === 'end') ? n.end : Infinity;
     const e = {...n, key, listUntil, removedAt: Infinity, removedBy: null};
     // The same number again: a corrected copy, or the series has wrapped.

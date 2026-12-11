@@ -227,13 +227,27 @@ test('a notice listed after the NOTAMC that names it is not listed', () => {
   assert.equal(namedPairs(activeAt(index, T('2024-06-01T02:00:00Z'))).length, 0);
 });
 
+test('a late NOTAMC that is itself kept off the list still cancels what it names', () => {
+  const cancel = row('14497774'), late = row('14497793');
+  // Y1000/25 (PERM, 00:00); Y9997/25 cancels Y9656/25 at 16:30; the row for
+  // Y9656/25 comes at 16:41 as a NOTAMC of Y1000/25.
+  const perm = {...late, SEQ: '14490000', NOTAM_NO: 'Y1000/25', ISSUE_TIME: '2506240000', EFFECTIVESTART: '2506240000', EFFECTIVEEND: 'PERM',
+    FULL_TEXT: late.FULL_TEXT.replace('241641', '240000').replace('Y9656/25 NOTAMN', 'Y1000/25 NOTAMN').replace('B)2506280000 C)2506280600', 'B)2506240000 C)PERM')};
+  const lateC = {...late, EFFECTIVESTART: '2506241641', EFFECTIVEEND: '',
+    FULL_TEXT: late.FULL_TEXT.replace('Y9656/25 NOTAMN', 'Y9656/25 NOTAMC Y1000/25').replace('B)2506280000 C)2506280600', 'B)2506241641')};
+  const index = buildIndex([perm, cancel, lateC]);
+  assert.equal(index.stats.lateTarget, 1);
+  assert.deepEqual(ids(index, T('2025-06-24T16:35:00Z'), 'UHMM'), ['Y1000/25', 'Y9997/25']);
+  assert.deepEqual(ids(index, T('2025-06-24T17:00:00Z'), 'UHMM'), ['Y9997/25']);
+});
+
 test('rules: the defaults fill what is not given; an unknown name or value is refused', () => {
   const partial = buildIndex(rows, {multipart: 'separate'});
   assert.equal(partial.rules.notamcListMs, RULES.notamcListMs);
   assert.ok(ids(partial, T('2024-06-02T00:00:00Z'), 'RJJJ').includes('U1690/24'), 'NOTAMC still listed');
   assert.equal(checkRules(), RULES);
   assert.deepEqual(checkRules({letterless: 'keep'}), {...RULES, letterless: 'keep'});
-  for (const bad of [{letterles: 'keep'}, {letterless: 'Keep'}, {multipart: 'split'}, {notamcListMs: '72'}, {notamcListMs: -1}, {listFrom: 'issued'}, {scope: 'international'}, null]) {
+  for (const bad of [{letterles: 'keep'}, {letterless: 'Keep'}, {multipart: 'split'}, {notamcListMs: '72'}, {notamcListMs: -1}, {listFrom: 'issued'}, {scope: 'international'}, {constructor: 'x'}, {toString: 1}, null]) {
     assert.throws(() => buildIndex(rows, bad), undefined, JSON.stringify(bad));
   }
   assert.throws(() => rowFacts(row('12323101'), {letterless: 'yes'}));
@@ -241,6 +255,7 @@ test('rules: the defaults fill what is not given; an unknown name or value is re
   assert.deepEqual(parseRule('estAfterEnd=end'), ['estAfterEnd', 'end']);
   assert.throws(() => parseRule('estAfterEnd'));
   assert.throws(() => parseRule('estAfterEnd=never'));
+  assert.throws(() => parseRule('constructor=1'));
 });
 
 test('a relayed copy is not a second notice', () => {
