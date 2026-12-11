@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {bureaus, listSize, listRows, articleRow, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
+import {bureaus, listSize, listRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
 import {backfill, client, readState, waitAfterStop, MAX_STOPS} from '../history/cn-backfill.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/cn-msa/${name}`, import.meta.url), 'utf8');
@@ -48,15 +48,16 @@ function site(lists, {limit = 2, articles = {}} = {}) {
   }</ul></body></html>`;
   const fetcher = async (url) => {
     calls.push(url);
-    const res = (status, body = '') => ({status, text: async () => body});
+    const res = (status, body = '', location = null) => ({status, headers: {get: (k) => (k === 'location' ? location : null)}, text: async () => body});
     if (url.endsWith('/robots.txt')) return res(404);
     for (const [base, rows] of Object.entries(lists)) {
       const m = url.match(/index(?:_(\d+))?\.jhtml$/);
       if (m && url.startsWith(base.replace(/index\.jhtml$/, ''))) return res(200, listHtml(rows, Number(m[1] || 1)));
     }
-    const id = url.match(/\/(\w+)\.html$/)?.[1];
-    if (typeof articles[id] === 'number') return res(articles[id]);
-    if (articles[id]) return res(articles[id].status, articles[id].body);
+    const id = url.match(/\/(\w+)\.html$/)?.[1] || url.match(/^https:\/\/www\.msa\.gov\.cn\/(\w+)\.jhtml$/)?.[1];
+    const article = url.endsWith('.jhtml') ? articles[`${id}.jhtml`] : articles[id];
+    if (typeof article === 'number') return res(article);
+    if (article) return res(article.status, article.body, article.location);
     for (const rows of Object.values(lists)) {
       const r = rows.find((x) => x.id === id);
       if (r) return res(200, `<html><head><meta name="PubDate" content="${r.date} 10:00"></head><body><div class="ch_p">${r.title}，东海，希各航船注意。</div></body></html>`);
@@ -194,13 +195,36 @@ test('a row listed out of order, after its day was written, goes into the day be
   assert.deepEqual(ids(read(dir, '2024-12-01')), ['a1']);
 });
 
-for (const [name, answer] of [['a redirect', 302], ['a 412', 412], ['a page that is not an article', {status: 200, body: '<html><head><title>请稍候</title></head><body>正在验证</body></html>'}]]) {
-  test(`${name} for an article stops the run as a refusal and stores nothing for that day`, async () => {
+const notArticle = {status: 200, body: '<html><head><title>请稍候</title></head><body>正在验证</body></html>'};
+for (const [name, answer, status] of [['a redirect elsewhere', {status: 302, location: '/login.jsp'}, 'http-302'], ['a 412', 412, 'http-412'], ['a page that is not an article', notArticle, 'not-article']]) {
+  test(`${name} for an article, while the bureau's list still reads, is stored as ${status} and the run goes on`, async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
     const lists = {[SH.url]: [row('a2', '2024-12-02', 2), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)]};
     const {fetcher} = site(lists, {articles: {a1: answer}});
     const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
     const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
+    assert.equal(r.stopped, null);
+    assert.equal(r.state.done, true);
+    const [kept] = read(dir, '2024-12-01');
+    assert.equal(kept.status, status);
+    if (status === 'not-article') assert.match(kept.html, /正在验证/);
+    if (status === 'http-302') assert.equal(kept.location, '/login.jsp');
+    assert.deepEqual(r.state.days['2024-12-01'].status, {[status]: 1});
+  });
+
+  test(`${name} for an article, when the site turns every request away, stops the run as a refusal and stores nothing for that day`, async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    const lists = {[SH.url]: [row('a2', '2024-12-02', 2), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)]};
+    const s = site(lists);
+    let away = false;
+    const turning = async (url, init) => {
+      if (/article\/2024\/a1\.html$/.test(url)) away = true;
+      if (!away) return s.fetcher(url, init);
+      const a = typeof answer === 'number' ? {status: answer} : answer;
+      return {status: a.status, headers: {get: (k) => (k === 'location' ? a.location || null : null)}, text: async () => a.body || ''};
+    };
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const r = await backfill({dir, search: quiet(turning, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
     assert.match(r.stopped, /^refused: /);
     assert.equal(r.state.stopped.refused, true);
     assert.equal(r.state.next, '2024-12-01');
@@ -208,6 +232,31 @@ for (const [name, answer] of [['a redirect', 302], ['a 412', 412], ['a page that
     assert.equal(read(dir, '2024-12-02')[0].status, 'read');
   });
 }
+
+test("an old article link that redirects to its own ID's .jhtml page (as http) is followed and read", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const id = '0123456789abcdef0123456789abcdef';
+  const lists = {[SH.url]: [row('a2', '2024-12-02', 2), row(id, '2024-12-01', 1), row('a0', '2024-11-30', 0)]};
+  const body = `<html><head><meta name="PubDate" content="2024-12-01 10:00"></head><body><div class="ch_p">作业—沪航警1/24，东海，希各航船注意。</div></body></html>`;
+  const {fetcher, calls} = site(lists, {articles: {[id]: {status: 301, location: `http://www.msa.gov.cn/${id}.jhtml`}, [`${id}.jhtml`]: {status: 200, body}}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
+  assert.equal(r.stopped, null);
+  assert.ok(calls.includes(`https://www.msa.gov.cn/${id}.jhtml`));
+  const [kept] = read(dir, '2024-12-01');
+  assert.equal(kept.status, 'read');
+  assert.ok(kept.url.endsWith(`/${id}.html`));
+});
+
+test('the redirect rule follows only same-site article pages', () => {
+  const url = 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/0123456789abcdef.html';
+  assert.equal(articleRedirect(url, 'http://www.msa.gov.cn/0123456789abcdef.jhtml'), 'https://www.msa.gov.cn/0123456789abcdef.jhtml');
+  assert.equal(articleRedirect(url, '/html/cnmsa/hxaq/article/2025/fedcba9876543210.html'), 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2025/fedcba9876543210.html');
+  assert.equal(articleRedirect(url, '/fedcba9876543210.jhtml'), null);
+  assert.equal(articleRedirect(url, 'https://evil.example/0123456789abcdef.jhtml'), null);
+  assert.equal(articleRedirect(url, '/0123456789abcdef.jhtml?x=1'), null);
+  assert.equal(articleRedirect(url, '/login.jsp'), null);
+});
 
 test('an article page whose body the parser finds empty is stored as no-body; a parser error as parse-error', async () => {
   const listed = {url: 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/c.html', title: 't', date: '2024-12-06', raw: '2024-12-06'};
@@ -261,4 +310,56 @@ test('after a stop, a chained run sleeps part of the wait and hands on; after MA
   const retried = await backfill({...opts, sleep, search: quiet(failing, clock), retry: true});
   assert.equal(retried.state.done, false);
   assert.equal(retried.waiting, true);
+});
+
+test('a list that gains rows on top between runs does not bring back a row of a day written long ago', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const shRows = [row('r6', '2025-03-31', 6), row('r5', '2025-03-30', 5), row('r4', '2025-03-29', 4), row('r3', '2025-01-10', 3), row('r2', '2025-01-09', 2), row('r1', '2024-12-01', 1)];
+  const s = site({[SH.url]: shRows});
+  let down = true;
+  const fetcher = async (url, init) => (down && url.endsWith('index_3.jhtml') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-03-31', from: '2024-12-01'};
+  const first = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(first.state.next, '2025-01-10');
+  // One new warning on top: r5 moves from page 1 down onto page 2.
+  shRows.unshift(row('n1', '2026-12-11', 9));
+  down = false;
+  let r;
+  for (let i = 0; i < 10 && !(r?.state.done); i++) r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.done, true);
+  const all = days('2024-12-01', '2025-03-31').flatMap((d) => read(dir, d) || []);
+  assert.deepEqual(ids(all).sort(), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
+  assert.ok(all.every((x) => !x.late));
+});
+
+test('a list page read long ago is read again before the next page, so a removed row does not hide the next one', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const shRows = [row('r6', '2025-03-31', 6), row('r5', '2025-03-30', 5), row('r4', '2025-03-29', 4), row('r3', '2025-01-10', 3), row('r2', '2025-01-09', 2), row('r1', '2024-12-01', 1)];
+  const s = site({[SH.url]: shRows});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  let firstPage = 0;
+  const fetcher = async (url, init) => {
+    // Hours pass between the reads of a sparse list's pages; meanwhile r6 is
+    // removed and r4 moves up onto page 1.
+    clock.t += 3600000;
+    if (url === SH.url && ++firstPage === 2) shRows.splice(0, 1);
+    return s.fetcher(url, init);
+  };
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-03-31', from: '2024-12-01', budgetMs: 1e9});
+  assert.equal(r.state.done, true);
+  assert.ok(firstPage >= 2);
+  const all = days('2024-12-01', '2025-03-31').flatMap((d) => read(dir, d) || []);
+  assert.deepEqual(ids(all).sort(), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
+});
+
+test('a run stops when most of its articles were not read', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = Array.from({length: 30}, (_, i) => row(`e${i}`, '2024-12-02', i)).concat([row('a0', '2024-11-30', 0)]);
+  const empty = {status: 200, body: '<html><head><meta name="PubDate" content="2024-12-02 10:00"></head><body></body></html>'};
+  const {fetcher} = site({[SH.url]: rows}, {limit: 40, articles: Object.fromEntries(rows.map((r) => [r.id, empty]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
+  assert.match(r.stopped, /^failed: 30 of 30 articles/);
+  assert.equal(read(dir, '2024-12-02'), null);
 });

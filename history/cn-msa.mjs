@@ -45,6 +45,27 @@ export function listRows(html, base) {
   }));
 }
 
+const ARTICLE_PATH = /^\/html\/cnmsa\/hxaq\/article\/20\d{2}\/([a-f\d]{16,64})\.html$/i;
+
+/**
+ * Where to go on from an article's redirect, or null to stop: the collector's
+ * rule (site/lib/nav-china-first-page.ts). Old article links redirect to
+ * /<same article ID>.jhtml, sometimes as http; a redirect to another article
+ * path on the site is followed too. Nothing with a query, a fragment or
+ * credentials, nothing on another origin.
+ */
+export function articleRedirect(url, location) {
+  let target;
+  try { target = new URL(location, url); } catch { return null; }
+  const originalId = new URL(url).pathname.match(ARTICLE_PATH)?.[1];
+  const shortId = target.pathname.match(/^\/([a-f\d]{16,64})\.jhtml$/i)?.[1];
+  const clean = !target.username && !target.password && !target.search && !target.hash && !target.port;
+  const verifiedShort = !!(originalId && shortId && shortId.toLowerCase() === originalId.toLowerCase());
+  if (verifiedShort && clean && target.hostname === 'www.msa.gov.cn' && ['http:', 'https:'].includes(target.protocol)) target.protocol = 'https:';
+  if (target.origin !== BASE || !clean || target.href === url) return null;
+  return ARTICLE_PATH.test(target.pathname) || verifiedShort ? target.href : null;
+}
+
 /** A page that says access is restricted, like the live collector's check. */
 export const restricted = (html) => /ACCESS DENIED|<title[^>]*>\s*(?:安全验证|Access Denied|Just a moment)|机器人验证|verify you are human/i.test(String(html));
 

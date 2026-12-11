@@ -19,7 +19,7 @@ import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {robotsAllows} from './xnotam.mjs';
-import {BASE, USER_AGENT, bureaus, pageUrl, listSize, listRows, restricted, articleRow, dayPath, packDay, addDays} from './cn-msa.mjs';
+import {BASE, USER_AGENT, bureaus, pageUrl, listSize, listRows, restricted, articleRow, articleRedirect, dayPath, packDay, addDays} from './cn-msa.mjs';
 
 /** The live collector reads the same site from the same kind of address: go slowly. */
 export const GAP_MS = 5000;
@@ -31,16 +31,24 @@ export const END_DAY = '2026-12-03';
 export const STATE_PATH = 'v1/state.json';
 /** URLs of written days are kept this many days above the day being read, to drop rows that move down the lists. */
 export const RECENT_DAYS = 45;
+/** Each list keeps the URLs of its last pages read (newest first), to drop rows that move down past the days kept in `recent`. */
+export const SEEN_URLS = 100;
+/** A list page read longer ago than this is read again before the next one: rows removed above it move rows up past it. */
+export const REREAD_MS = 10 * 60000;
+/** A run stops when this many of its articles, and more than half, were not read. */
+export const UNREAD_LIMIT = 20;
+/** The page kept with a row whose body was not read, to read it again later. */
+export const KEEP_HTML = 60000;
 /** After a stop, runs wait 3 h, doubling to 24 h (at least 24 h after a refusal); after MAX_STOPS stops in a row the backfill stays stopped. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
 
-/** The source said no (401, 403, 429, a restriction page; for an article also a redirect, another 4xx than 404 and 410, or a page that is not an article): runs wait a day. */
+/** The source said no (401, 403, 429, a restriction page, a redirect of a list; an article turned away while the bureau's list cannot be read either): runs wait a day. */
 export class Refused extends Error {}
-/** An answer a retry would not change (a 3xx or another 4xx): a list stops the run; an article 404 or 410 is stored as such. */
+/** An answer a retry would not change (a 3xx not followed, or another 4xx). */
 export class Final extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status, location) { super(message); this.status = status; this.location = location; }
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -77,8 +85,9 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
     last = now();
     requests++;
   }
-  async function get(url, {missingOk = false} = {}) {
-    let error;
+  async function get(first, {missingOk = false, article = false} = {}) {
+    let error, url = first;
+    const visited = [];
     for (let i = 0; i <= waits.length; i++) {
       if (i) await sleep(waits[i - 1]);
       try {
@@ -86,7 +95,18 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
         const r = await fetcher(url, {headers: {'user-agent': USER_AGENT}, redirect: 'manual', signal: AbortSignal.timeout(60000)});
         if (missingOk && r.status === 404) return null;
         if ([401, 403, 429].includes(r.status)) throw new Refused(`${url} answered ${r.status}`);
-        if (r.status >= 300 && r.status < 500) throw new Final(`${url} answered ${r.status}`, r.status);
+        if (r.status >= 300 && r.status < 400) {
+          const location = r.headers?.get?.('location') || '';
+          const next = article && [301, 302, 303, 307, 308].includes(r.status) ? articleRedirect(url, location) : null;
+          if (next && visited.length < 2 && next !== first && !visited.includes(next)) {
+            visited.push(url);
+            url = next;
+            i--;
+            continue;
+          }
+          throw new Final(`${first} answered ${r.status}${visited.length ? ` after ${visited.length} redirects` : ''}`, r.status, location.slice(0, 300));
+        }
+        if (r.status >= 400 && r.status < 500) throw new Final(`${url} answered ${r.status}`, r.status);
         if (r.status !== 200) throw new Error(`${url} answered ${r.status}`);
         const text = await r.text();
         if (restricted(text)) throw new Refused(`${url} answered with an access restriction page`);
@@ -139,13 +159,26 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     }
   }
   const over = () => now() - started > budgetMs;
-  // Each run reads a list's last page again before going on: rows removed
-  // from the list since the last run would otherwise move a row up past it.
-  const resumed = new Set();
+  // A list's last page is read again before the next one when it was read in
+  // an earlier run or more than REREAD_MS ago: rows removed above it would
+  // otherwise move a row up past it.
+  const fresh = {};
+  const unread = {articles: 0, unread: 0};
+  // An article that turned the reader away: if the bureau's first list page
+  // still reads, the answer is the article's own and is stored; if not, the
+  // site is turning the reader away and the run stops.
+  async function listStillReads(source) {
+    try {
+      const html = await search.get(source.url);
+      return listRows(html, source.url).length > 0;
+    } catch {
+      return false;
+    }
+  }
   try {
     const robots = await search.get(`${BASE}/robots.txt`, {missingOk: true});
     if (robots !== null) {
-      for (const p of ['/html/cnmsa/hxaq/article/', ...sources.map((s) => new URL(s.url).pathname)]) {
+      for (const p of ['/html/cnmsa/hxaq/article/', ...sources.flatMap((s) => [new URL(s.url).pathname, new URL(pageUrl(s.url, 2)).pathname])]) {
         if (!robotsAllows(robots, p)) throw new Refused(`robots.txt now disallows ${p}`);
       }
     }
@@ -157,9 +190,15 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         const list = state.lists[source.id];
         while (!list.finished && !(list.oldest && list.oldest < day)) {
           if (over()) { out.more = true; break run; }
-          const n = list.page > 0 && !resumed.has(source.id) ? list.page : list.page + 1;
-          resumed.add(source.id);
-          const html = await search.get(pageUrl(source.url, n));
+          const n = list.page > 0 && !(fresh[source.id] > now() - REREAD_MS) ? list.page : list.page + 1;
+          let html;
+          try {
+            html = await search.get(pageUrl(source.url, n));
+          } catch (e) {
+            if (e instanceof Final && e.status < 400) throw new Refused(`${e.message} (a list)`);
+            throw e;
+          }
+          fresh[source.id] = now();
           const size = listSize(html);
           const rows = listRows(html, source.url);
           if (!rows.length) {
@@ -181,7 +220,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           }
           const dates = rows.map((r) => r.date).filter(Boolean).sort();
           if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
-          list.seen = rows.map((r) => r.url);
+          list.seen = [...new Set([...rows.map((r) => r.url), ...(list.seen || [])])].slice(0, SEEN_URLS);
           list.page = n;
           const oldest = dates[0];
           if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
@@ -197,31 +236,38 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         let row;
         if (p.attachment) row = {...base, status: 'attachment'};
         else {
+          let html = null;
           try {
-            const html = await search.get(p.url);
+            html = await search.get(p.url, {article: true});
             row = await articleRow(html, p, source, now());
           } catch (e) {
             if (!(e instanceof Final)) throw e;
-            // A page that is gone stays gone; any other 3xx or 4xx may be the
-            // site turning the reader away, which a stored row would hide.
-            if (![404, 410].includes(e.status)) throw new Refused(e.message);
-            row = {...base, status: `http-${e.status}`};
+            row = {...base, status: `http-${e.status}`, ...(e.location ? {location: e.location} : {})};
           }
-          if (row.status === 'not-article') throw new Refused(`${p.url} answered with a page that is not an article`);
+          // A page that is gone stays gone; any other 3xx or 4xx, or a page
+          // that is not an article, may be the site turning the reader away.
+          const odd = (row.status.startsWith('http-') && !['http-404', 'http-410'].includes(row.status)) || row.status === 'not-article';
+          if (odd && !(await listStillReads(source))) throw new Refused(`${p.url} answered ${row.status}, and the ${source.id} list does not read either`);
+          if (html && ['no-body', 'parse-error', 'not-article'].includes(row.status)) row.html = String(html).slice(0, KEEP_HTML);
+        }
+        if (row.status !== 'attachment') {
+          unread.articles++;
+          if (row.status !== 'read') unread.unread++;
         }
         if (p.date > day) row.late = true;
         row.readAt = new Date(now()).toISOString();
         rows.push(row);
       }
+      if (unread.unread >= UNREAD_LIMIT && unread.unread * 2 > unread.articles) throw new Error(`${unread.unread} of ${unread.articles} articles in this run were not read (last ${day}); the parser may need a look`);
       // Only a full checkout has the day files; the workflow's stage step is
       // what keeps the branch append only.
       const file = path.join(dir, dayPath(day));
       if (existsSync(file)) throw new Error(`${dayPath(day)} already exists`);
       mkdirSync(path.dirname(file), {recursive: true});
       writeFileSync(file, packDay(rows));
-      const by = {};
-      for (const r of rows) by[r.bureau] = (by[r.bureau] || 0) + 1;
-      state.days[day] = {rows: rows.length, by, ...(rows.some((r) => r.late) ? {late: rows.filter((r) => r.late).length} : {})};
+      const by = {}, status = {};
+      for (const r of rows) { by[r.bureau] = (by[r.bureau] || 0) + 1; status[r.status] = (status[r.status] || 0) + 1; }
+      state.days[day] = {rows: rows.length, by, status, ...(rows.some((r) => r.late) ? {late: rows.filter((r) => r.late).length} : {})};
       for (const p of take) state.recent[p.url] = day;
       const keep = addDays(day, RECENT_DAYS);
       for (const [u, d] of Object.entries(state.recent)) if (d > keep) delete state.recent[u];
@@ -262,7 +308,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const lines = [
     ...(r.slept ? [`Slept ${Math.round(r.slept / 60000)} minutes of the wait after the stop at ${s.stopped?.at}.`] : []),
     r.waiting ? `Past China MSA warnings: waiting after the last stop (${s.stopped?.at}).` : `Past China MSA warnings: ${r.days} days, ${r.rows} rows read in ${search.requests} requests.`,
-    `From ${s.from} to ${s.end}, next ${s.next}${s.done ? ' (done)' : ''}; ${s.pending.length} listed rows waiting for their day.`,
+    `From ${s.from} to ${s.end}, next ${s.next}${s.done ? ' (done)' : ''}; ${s.pending.length} listed rows waiting for their day; ${s.skipped?.length || 0} undated rows set aside.`,
+    `Rows so far by status: ${Object.entries(Object.values(s.days).reduce((t, d) => { for (const [k, v] of Object.entries(d.status || {})) t[k] = (t[k] || 0) + v; return t; }, {})).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`,
     ...(r.stopped ? [`Stopped: ${r.stopped}`] : []),
   ];
   console.log(lines.join('\n'));
