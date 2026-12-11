@@ -922,13 +922,103 @@ test('a day whose articles the site really removed stops the backfill until a pe
   assert.match(r.stopped, /^failed: 20 of the last 30 articles were not read/);
   // A person looks, finds the articles gone from the site, and lets the day pass.
   const state = readState(dir);
-  state.unread.passGone = '2024-12-02';
+  state.unread.passDay = '2024-12-02';
+  state.unread.stops = 0;
   state.stopped = null;
   (await import('../history/cn-backfill.mjs')).writeState(dir, state);
   r = await backfill({...opts, search: quiet(fetcher, clock)});
   assert.equal(r.state.done, true, r.stopped);
   assert.equal(read(dir, '2024-12-02').filter((x) => x.status === 'http-404').length, 22);
-  assert.equal(r.state.unread.passGone, undefined);
+  assert.equal(r.state.unread.passDay, undefined);
+});
+
+test('a day of articles without bodies goes past once a person lets it pass, and a wrong day to pass stops', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 10; i++) rows.push(row(`n${i}`, '2024-12-03', i));
+  for (let i = 0; i < 22; i++) rows.push(row(`e${i}`, '2024-12-02', 20 + i));
+  rows.push(row('o1', '2024-12-01', 50), row('old', '2024-11-30', 0));
+  const empty = {status: 200, body: '<html><head><meta name="PubDate" content="2024-12-02 10:00"></head><body></body></html>'};
+  const {fetcher} = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(rows.filter((x) => x.id.startsWith('e')).map((x) => [x.id, empty]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01'};
+  let r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.match(r.stopped, /day 2024-12-02, at .*no-body/);
+  const write = async (change) => {
+    const state = readState(dir);
+    change(state);
+    state.stopped = null;
+    (await import('../history/cn-backfill.mjs')).writeState(dir, state);
+  };
+  // A day already written, or not a day: a stop that says so.
+  for (const bad of ['2024-12-03', '12/02']) {
+    await write((st) => { st.unread.passDay = bad; });
+    r = await backfill({...opts, search: quiet(fetcher, clock)});
+    assert.match(r.stopped, /unread\.passDay is/);
+  }
+  await write((st) => { st.unread.passDay = '2024-12-02'; st.unread.stops = 0; });
+  r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.done, true, r.stopped);
+  assert.equal(read(dir, '2024-12-02').filter((x) => x.status === 'no-body').length, 22);
+});
+
+test('articles of one day stored as unreachable do not count as unread', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 10; i++) rows.push(row(`n${i}`, '2024-12-03', i));
+  // 22 articles of one bureau's day that answer 503 for good, between articles that read.
+  const bad = Array.from({length: 22}, (_, i) => `b${i}`);
+  for (const [i, b] of bad.entries()) rows.push(row(b, '2024-12-02', 20 + i), row(`ok${i}`, '2024-12-02', 60 + i));
+  rows.push(row('o1', '2024-12-01', 99), row('old', '2024-11-30', 0));
+  const s = site({[SH.url]: rows}, {limit: 20, articles: Object.fromEntries(bad.map((b) => [b, 503]))});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01'};
+  let r;
+  for (let i = 0; i < 40 && !(r?.state.done); i++) {
+    r = await backfill({...opts, search: quiet(s.fetcher, clock)});
+    if (waitAfterStop(r.state.stopped) === Infinity) break;
+    clock.t += Math.max(waitAfterStop(r.state.stopped), 60000);
+  }
+  assert.equal(r.state.done, true, r.stopped);
+  assert.equal(read(dir, '2024-12-02').filter((x) => x.status === 'unreachable').length, bad.length);
+});
+
+test('a page gone for a moment is read again at the end of its day', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  let first = true;
+  const rows = [row('a2', '2024-12-02', 2), row('flap', '2024-12-02', 9), row('gone', '2024-12-02', 8), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const {fetcher, calls} = site({[SH.url]: rows}, {articles: {flap: () => (first ? ((first = false), 404) : undefined), gone: 404}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
+  assert.equal(r.state.done, true, r.stopped);
+  assert.deepEqual(read(dir, '2024-12-02').map((x) => [x.url.split('/').pop(), x.status]), [['a2.html', 'read'], ['flap.html', 'read'], ['gone.html', 'http-404']]);
+  assert.equal(calls.filter((u) => u.endsWith('/gone.html')).length, 2);
+});
+
+test('a run out of time with failed articles on the way stops and waits', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [row('bad', '2024-12-02', 9), ...Array.from({length: 30}, (_, i) => row(`d${i}`, '2024-12-02', 10 + i)), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const s = site({[SH.url]: rows}, {limit: 40, articles: {bad: 503}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  // Time for robots, the list, the failing article and a few more articles.
+  const budgetMs = 10000;
+  const r = await backfill({dir, search: quiet(s.fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01', budgetMs});
+  assert.ok(s.calls.some((u) => u.endsWith('/d0.html')) && !s.calls.some((u) => u.endsWith('/d29.html')), 'not out of time');
+  assert.match(r.stopped, /bad\.html answered 503/);
+  assert.ok(waitAfterStop(r.state.stopped) > 0);
+  assert.equal(read(dir, '2024-12-02'), null);
+});
+
+test('three articles failing in a row while the last article read fails too stop before the rest of the day', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  let down = false;
+  const rows = [row('a2', '2024-12-02', 2), ...['b1', 'b2', 'b3'].map((b, i) => row(b, '2024-12-02', 10 + i)), ...Array.from({length: 5}, (_, i) => row(`rest${i}`, '2024-12-02', 20 + i)), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const fail = () => (down ? 503 : undefined);
+  const {fetcher, calls} = site({[SH.url]: rows}, {limit: 20, articles: {b1: () => ((down = true), 503), b2: fail, b3: fail, a2: fail, ...Object.fromEntries(Array.from({length: 5}, (_, i) => [`rest${i}`, fail]))}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'});
+  assert.match(r.stopped, /answered 503/);
+  assert.ok(!calls.some((u) => /\/rest\d\.html$/.test(u)), 'read on past the outage');
 });
 
 test('articles answering 404 page after page stop the backfill though the last article read still reads', async () => {

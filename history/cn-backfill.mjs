@@ -213,6 +213,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     }
   }
   try {
+    const pass = state.unread.passDay;
+    if (pass !== undefined && !(DAY.test(String(pass)) && pass <= state.next)) throw new Error(`unread.passDay is ${JSON.stringify(pass)}: it has to be a day not yet written (${state.next} or older)`);
     const robots = await search.get(`${BASE}/robots.txt`, {missingOk: true});
     if (robots !== null) {
       for (const p of ['/html/cnmsa/hxaq/article/', '/0123456789abcdef.jhtml', ...sources.flatMap((s) => [new URL(s.url).pathname, new URL(pageUrl(s.url, 2)).pathname])]) {
@@ -318,9 +320,12 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       if (late > LATE_LIMIT) throw new Error(`${late} rows of ${day} came after their own day was written; a list is being read again`);
       const rows = [];
       // Whether each article was read (r) or not (x), added to the window
-      // once the day is written. 404 and 410 count as not read, unless a
-      // person has looked and let the day's pass (unread.passGone).
-      const passGone = state.unread.passGone === day;
+      // once the day is written. 404 and 410 count as not read. Articles
+      // stored as unreachable passed their own checks and do not count; nor
+      // does any article of a day a person has looked at and let pass
+      // (unread.passDay).
+      const passDay = state.unread.passDay === day;
+      const mark = (row) => (row.status === 'read' ? 'r' : passDay || row.status === 'unreachable' ? '.' : 'x');
       let marks = '';
       // The first failure of an article this day, and failures in a row: the
       // day's other articles are read on, so that its failing articles count
@@ -328,8 +333,13 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       let failed = null, inRow = 0;
       for (const p of take) {
         // Out of time: leave the day to the next run rather than be cut off
-        // before the commit. Its rows stay pending.
-        if (over()) { out.more = true; break run; }
+        // before the commit. Its rows stay pending. Articles that failed on
+        // the way make it a stop, with its wait.
+        if (over()) {
+          if (failed) throw failed;
+          out.more = true;
+          break run;
+        }
         const source = sources.find((s) => s.id === p.bureau);
         const base = {bureau: p.bureau, url: p.url, listTitle: p.title, listDate: p.raw};
         let row;
@@ -378,16 +388,36 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         // 404 and 410 count as not read too: a site that loses its articles
         // all at once stops the backfill rather than fill days with them.
         if (row.status !== 'attachment') {
-          marks += row.status === 'read' ? 'r' : passGone && ['http-404', 'http-410'].includes(row.status) ? '.' : 'x';
+          marks += mark(row);
           const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
           const bad = w.split('x').length - 1;
-          if (bad >= UNREAD_LIMIT) throw new Unread(`${bad} of the last ${w.length} articles were not read (at ${p.url}, ${row.status}); the parser or the site needs a look`);
+          if (bad >= UNREAD_LIMIT) throw new Unread(`${bad} of the last ${w.length} articles were not read (day ${day}, at ${p.url}, ${row.status}); the parser or the site needs a look`);
         }
         if (p.date > day) row.late = true;
         row.readAt = new Date(now()).toISOString();
         rows.push(row);
       }
       if (failed) throw failed;
+      // A page gone once is read again after the rest of the day, so that a
+      // site that loses pages for a while does not leave them gone for good.
+      for (const [i, row] of rows.entries()) {
+        if (!['http-404', 'http-410'].includes(row.status)) continue;
+        if (over()) { out.more = true; break run; }
+        const p = take.find((x) => x.url === row.url);
+        try {
+          const html = await search.get(row.url, {article: true});
+          const again = await articleRow(html, p, sources.find((s) => s.id === p.bureau), now());
+          // Only an article now: anything else keeps the first answer.
+          if (!['read', 'no-body', 'parse-error'].includes(again.status)) continue;
+          if (again.status !== 'read') again.html = String(html).slice(0, KEEP_HTML);
+          else state.lastRead = {bureau: p.bureau, url: p.url, title: p.title, date: p.date, raw: p.raw};
+          rows[i] = {...again, ...(row.late ? {late: true} : {}), readAt: new Date(now()).toISOString()};
+        } catch (e) {
+          if (e instanceof Refused) throw e;
+          if (!(e instanceof Final && e.status === Number(row.status.slice(5)))) throw e;
+        }
+      }
+      marks = rows.filter((r) => r.status !== 'attachment').map(mark).join('');
       // Only a full checkout has the day files; the workflow's stage step is
       // what keeps the branch append only.
       const file = path.join(dir, dayPath(day));
@@ -404,7 +434,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
       state.unread.window = w;
       if (w.length === UNREAD_WINDOW && w.split('x').length - 1 <= 2) state.unread.stops = 0;
-      if (passGone) delete state.unread.passGone;
+      if (passDay) delete state.unread.passDay;
       state.next = addDays(day, -1);
       state.stopped = null;
       state.updatedAt = new Date(now()).toISOString();
