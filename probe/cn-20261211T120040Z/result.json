@@ -1,0 +1,1127 @@
+{
+ "from": "2024-12-01",
+ "at": "2026-12-11T11:51:11.164Z",
+ "sources": {
+  "ln": {
+   "url": "https://www.msa.gov.cn/c8896863b1014c438705536a03eb46ff/index.jhtml",
+   "status": 200,
+   "count": 5204,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/c8896863b1014c438705536a03eb46ff/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-07",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "撤销航警—辽航警518/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/7b7d19eca00b4f21baf0fd39eaf8fc8c.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "CANCEL MSG—LN448/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/8b41650775442914.html",
+      "date": "2026-12-11"
+     }
+    ]
+   },
+   "pages": 261,
+   "last": {
+    "page": 261,
+    "n": 4,
+    "newest": "2020-01-02",
+    "oldest": "2020-01-02",
+    "ordered": true
+   },
+   "cross": 111,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-06",
+    "oldest": "2024-11-29",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/d9d39f85716f4414b4471b1edd4a988e.html",
+    "listTitle": "MAN OVERBOARD——LN463/24",
+    "listDate": "2024-12-06",
+    "parsed": {
+     "id": "LN463/2024",
+     "kind": "notice",
+     "title": "MAN OVERBOARD——LN463/24",
+     "publication": {
+      "raw": "2024-12-06 22:19",
+      "date": "2024-12-06",
+      "precision": "minute",
+      "epoch": 1733494740000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 181,
+     "text": "LN463/24 BOHAI SEA REPORTED ONE PERSON OVERBOARD IN VICINITY OF 39-25.5N 120-28.4E AT 060841UTC DEC. SEARCH AND RESCUE REQUESTED. REPORT SIGHTINGS TO DALIAN RCC. LIAONING MSA CHINA.",
+     "shapes": 1,
+     "start": null,
+     "end": null
+    }
+   }
+  },
+  "tj": {
+   "url": "https://www.msa.gov.cn/bdba5fad6e5d48679f970fcf8efb8636/index.jhtml",
+   "status": 200,
+   "count": 3597,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/bdba5fad6e5d48679f970fcf8efb8636/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-10",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "有效航警简报—北部航警50/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/414a5837448a49edbefafe8dbcfab9cd.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "IN－FORCE BULLETIN—CN50/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/bfbd69f2e72a5b98.html",
+      "date": "2026-12-11"
+     }
+    ]
+   },
+   "pages": 180,
+   "last": {
+    "page": 180,
+    "n": 17,
+    "newest": "2020-02-22",
+    "oldest": "2019-12-27",
+    "ordered": true
+   },
+   "cross": 79,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-06",
+    "oldest": "2024-11-29",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/5a8b694308434a89a9a219319da40650.html",
+    "listTitle": "顺航测11轮扫海作业—津航警418/24",
+    "listDate": "2024-12-06",
+    "parsed": {
+     "id": "津航警418/2024",
+     "kind": "notice",
+     "title": "顺航测11轮扫海作业—津航警418/24",
+     "publication": {
+      "raw": "2024-12-06 15:30",
+      "date": "2024-12-06",
+      "precision": "minute",
+      "epoch": 1733470200000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 78,
+     "text": "津航警418/24 天津港 自12月7日至25日，每天0700时至1800时，由顺航测11轮在大沽口港区大沽沙航道及附近水域进行水深测量作业。希各航船注意。",
+     "shapes": 0,
+     "start": 1733526000000,
+     "end": 1735120800000
+    }
+   }
+  },
+  "hb": {
+   "url": "https://www.msa.gov.cn/93b73989d22045f9bc3270a6eba35180/index.jhtml",
+   "status": 200,
+   "count": 6494,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/93b73989d22045f9bc3270a6eba35180/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-08",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "一般拖带—冀航警896/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/361d4f4569544dfa933ce7d5665b743c.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "TOWING—HB155/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/a15dae848d5171fa.html",
+      "date": "2026-12-11"
+     }
+    ]
+   },
+   "pages": 325,
+   "last": {
+    "page": 325,
+    "n": 14,
+    "newest": "2020-01-15",
+    "oldest": "2019-12-05",
+    "ordered": true
+   },
+   "cross": 107,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-04",
+    "oldest": "2024-11-23",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/f2545710862c4b24a40ffbc33b8e3749.html",
+    "listTitle": "冀航警777/24吊装作业",
+    "listDate": "2024-12-04",
+    "parsed": {
+     "id": "冀航警777/2024",
+     "kind": "notice",
+     "title": "冀航警777/24吊装作业",
+     "publication": {
+      "raw": "2024-12-04 17:00",
+      "date": "2024-12-04",
+      "precision": "minute",
+      "epoch": 1733302800000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 165,
+     "text": "冀航警 777 /24，渤海黄骅港 煤炭港区 , &ldquo;天威&rdquo;轮为 &ldquo; 顺昌盛 &rdquo;轮开展 设备吊装卸船施工 作业 ，施工区域为 904#泊位前沿外200米 范围内 ，施工时间为 12 月 5 日至 8 日每日0800时至1800时 。\n施工 作业期间按规定显示号灯号型，请过往船舶注意。",
+     "shapes": 0,
+     "start": 1733356800000,
+     "end": 1733652000000
+    }
+   }
+  },
+  "sd": {
+   "url": "https://www.msa.gov.cn/36ea3354c8f84953aba082d6d989c750/index.jhtml",
+   "status": 200,
+   "count": 10267,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/36ea3354c8f84953aba082d6d989c750/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-10",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "航行拖带—鲁航警1087/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/3d192c881a6945b2803afb970daff09f.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "TOWING—SD993/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/fba8c40ad5412cb1.html",
+      "date": "2026-12-11"
+     }
+    ]
+   },
+   "pages": 514,
+   "last": {
+    "page": 514,
+    "n": 7,
+    "newest": "2020-01-03",
+    "oldest": "2020-01-01",
+    "ordered": true
+   },
+   "cross": 207,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-02",
+    "oldest": "2024-11-28",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/d821d86d93d34a3b80e641f598165417.html",
+    "listTitle": "FENGYEHAITUN TOWING HUASHENHAO-SD694/24",
+    "listDate": "2024-12-02",
+    "parsed": {
+     "id": "SD694/2024",
+     "kind": "notice",
+     "title": "FENGYEHAITUN TOWING HUASHENHAO-SD694/24",
+     "publication": {
+      "raw": "2024-12-02 16:18",
+      "date": "2024-12-02",
+      "precision": "minute",
+      "epoch": 1733127480000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 486,
+     "text": "SD694/24, BOHAI SEA TO YELLOW SEA,FROM 030000 UTC TO 052000UTC DEC,TUG FENGYEHAITUN TOWING HUASHENHAO, FROM 37-32.34N 120-11.26E TO 35-41.41N 120-00.45E, VIA:37-41.18N 120-11.30E, 37-55.40N 120-11.16E, 38-03.00N 120-23.39E, 37-58.12N 120-58.38E, 37-34.17N 122-37.31E, 37-30.14N 122-43.11E, 37-24.26N ",
+     "shapes": 13,
+     "start": null,
+     "end": null
+    }
+   }
+  },
+  "lyg": {
+   "url": "https://www.msa.gov.cn/fa4501f3dbe44f70bc726f27132d4e04/index.jhtml",
+   "status": 200,
+   "count": 1070,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/fa4501f3dbe44f70bc726f27132d4e04/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-11-27",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "MILITARY ACTIVITIES—LYG188/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/379eab390d58a583.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "军事活动—云航警213/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/adcd72ac5c6c49e682cea984f60e9340.html",
+      "date": "2026-12-11"
+     }
+    ]
+   },
+   "pages": 54,
+   "last": {
+    "page": 54,
+    "n": 10,
+    "newest": "2020-03-31",
+    "oldest": "2020-01-03",
+    "ordered": true
+   },
+   "cross": 29,
+   "crossPage": {
+    "n": 20,
+    "newest": "2025-04-07",
+    "oldest": "2024-11-15",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2025/b586e464bb4141e7ab1a4539e6485b28.html",
+    "listTitle": "黄海南部“志涛10”轮试航--云航警2025（0013）",
+    "listDate": "2025-04-07",
+    "parsed": {
+     "id": "通報番号未確認 lyg-a1a346b040",
+     "kind": "notice",
+     "title": "黄海南部“志涛10”轮试航--云航警2025（0013）",
+     "publication": {
+      "raw": "2025-04-07 17:37",
+      "date": "2025-04-07",
+      "precision": "minute",
+      "epoch": 1744018620000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 418,
+     "text": "云航警13/25，黄海南部，4月8日0830时至1300时，&ldquo;志涛10&rdquo;轮在34-35.35N 119-54.27E、34-35.05N 119-56.15E、34-33.51N 119-53.59E 和34-34.25N 119-52.45E 四点连线海域范围内进行试航。请各航行船舶注意。\nLYG 13/25,SOUTH YELLOW SEA, M/V &ldquo;ZHI TAO 10&rdquo; MAKE A TRIAL TRIP FROM 080030UTC TO 080500UTC APR. IN AREA BOUNDED BY 34-35.35N 119-",
+     "shapes": 8,
+     "start": 1744072200000,
+     "end": 1744088400000
+    }
+   }
+  },
+  "js": {
+   "url": "https://www.msa.gov.cn/b5b0f3c7630d4967b1e6b06208575d15/index.jhtml",
+   "status": 200,
+   "count": 351,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/b5b0f3c7630d4967b1e6b06208575d15/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-09",
+    "oldest": "2026-10-15",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "12月11日半潜驳船“汉拿山”拖带作业—苏航警91/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/070f541f59f9427fbeac36897adc04bc.html",
+      "date": "2026-12-09"
+     },
+     {
+      "title": "12月10日半潜驳船“汉拿山”拖带作业—苏航警90/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/896503bf5a9f493c9f0afa4ae7e0e8b7.html",
+      "date": "2026-12-09"
+     }
+    ]
+   },
+   "pages": 18,
+   "last": {
+    "page": 18,
+    "n": 11,
+    "newest": "2022-05-25",
+    "oldest": "2016-04-15",
+    "ordered": true
+   },
+   "cross": 9,
+   "crossPage": {
+    "n": 20,
+    "newest": "2025-01-22",
+    "oldest": "2024-09-23",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2025/855410321ca94feebffccdad5884bdaf.html",
+    "listTitle": "JS1/25，SEA TUG HUA DA TOWING NGUYA FLNG",
+    "listDate": "2025-01-22",
+    "parsed": {
+     "id": "JS1/2025",
+     "kind": "notice",
+     "title": "JS1/25，SEA TUG HUA DA TOWING NGUYA FLNG",
+     "publication": {
+      "raw": "2025-01-22 15:49",
+      "date": "2025-01-22",
+      "precision": "minute",
+      "epoch": 1737532140000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 203,
+     "text": "JS1/25 SOUTH YELLOW SEA SEA TUG HUA DA TOWING NGUYA FLNG FROM 32-01.38N 121-55.00E TO 32-04.67N 121-40.04E AT 232230UTC JAN LENGTH OVERALL 741 METERS SPEED 4 KNOTS.WIDE BERTH REQUESTED.JIANGSU MSA CHINA.",
+     "shapes": 2,
+     "start": null,
+     "end": null
+    }
+   }
+  },
+  "sh": {
+   "url": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index.jhtml",
+   "status": 200,
+   "count": 7845,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/94df14ce1110415da44e67593e76619f/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-06",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "拖带作业—沪航警1024/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/d4c0409645a64d0d89bd1a3145498f00.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "LIGHT BUOY WITHDRAWN—SH28/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/3f5ceda0c4890e0a.html",
+      "date": "2026-12-11"
+     }
+    ]
+   },
+   "pages": 393,
+   "last": {
+    "page": 393,
+    "n": 5,
+    "newest": "2020-01-02",
+    "oldest": "2020-01-01",
+    "ordered": true
+   },
+   "cross": 115,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-06",
+    "oldest": "2024-11-30",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/eee4bb991c3c43b29ec639c4a40e5fad.html",
+    "listTitle": "东海，截至2024年12月5日2400时，仍有效的航行警告-东部航警21/24",
+    "listDate": "2024-12-06",
+    "parsed": {
+     "id": "东部航警21/2024",
+     "kind": "bulletin",
+     "title": "东海，截至2024年12月5日2400时，仍有效的航行警告-东部航警21/24",
+     "publication": {
+      "raw": "2024-12-06 16:36",
+      "date": "2024-12-06",
+      "precision": "minute",
+      "epoch": 1733474160000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 254,
+     "text": "东部航警21/24\n1.东海，截至2024年12月5日2400时，仍有效的航行警告编号为：\n2024年：沪航警：910、911、912；浙航警：1016、1037、1078、1112、1113、1160、1138、1154；闽航警：99、100。\n2.注意事项：\n所有有效航行警告的完整文本，包括不再播发的内容，均可在交通运输部海事局官网&ldquo;航行安全&rdquo;栏获取（网址为：https://www.msa.gov.cn/page/outter/weather.jsp）。\n3.撤销东部航警：无",
+     "shapes": 0,
+     "start": null,
+     "end": null
+    }
+   }
+  },
+  "zj": {
+   "url": "https://www.msa.gov.cn/8e10ea74eb9e4c9690f8f891968add80/index.jhtml",
+   "status": 200,
+   "count": 12768,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/8e10ea74eb9e4c9690f8f891968add80/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-04",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "BULK ARA轮航经虾峙门外深水航槽—浙航警1116/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/5ed696f2cc4043669b74d91feff98f4d.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "JANA和BULK ARA轮航经虾峙门外深水航槽—浙航警1115/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/a5208c541abb453ea294f18dfed82918.html",
+      "date": "2026-12-10"
+     }
+    ]
+   },
+   "pages": 639,
+   "last": {
+    "page": 639,
+    "n": 10,
+    "newest": "2020-01-03",
+    "oldest": "2019-12-27",
+    "ordered": true
+   },
+   "cross": 165,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-02",
+    "oldest": "2024-11-29",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/3f29c8fb139f4e7c954b154faef78e01.html",
+    "listTitle": "“ECO MARIN”轮试航—浙航警 1149/24",
+    "listDate": "2024-12-02",
+    "parsed": {
+     "id": "浙航警1149/2024",
+     "kind": "notice",
+     "title": "“ECO MARIN”轮试航—浙航警 1149/24",
+     "publication": {
+      "raw": "2024-12-02 18:42",
+      "date": "2024-12-02",
+      "precision": "minute",
+      "epoch": 1733136120000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 174,
+     "text": "浙航警 1149/24 东海，12月04日0600时至1800时和12月05日0600时至1200时&ldquo;ECO MARIN&rdquo;轮在29-30.00N 123-03.00E，29-30.00N 123-10.00E，30-00.00N 123-10.00E和30-00.00N 123-03.00E诸点连线范围内进行试航，请宽让。",
+     "shapes": 1,
+     "start": 1733263200000,
+     "end": 1733371200000
+    }
+   }
+  },
+  "fj": {
+   "url": "https://www.msa.gov.cn/7b08405760384570a0fb44e9204c4b1d/index.jhtml",
+   "status": 200,
+   "count": 1015,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/7b08405760384570a0fb44e9204c4b1d/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-09",
+    "oldest": "2026-11-27",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "取消闽航警228/26—闽航警229/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/4119bd0446d84c9c8fd80ddf49b8e283.html",
+      "date": "2026-12-09"
+     },
+     {
+      "title": "CANCEL FJ227/26—FJ228/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/8ad8ccd1ff6fab1f.html",
+      "date": "2026-12-09"
+     }
+    ]
+   },
+   "pages": 51,
+   "last": {
+    "page": 51,
+    "n": 15,
+    "newest": "2020-05-25",
+    "oldest": "2020-02-21",
+    "ordered": true
+   },
+   "cross": 40,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-27",
+    "oldest": "2024-10-28",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/f3136858e1d5427ab7f3fb6d4889fb3a.html",
+    "listTitle": "闽航警108/24 拖带作业",
+    "listDate": "2024-12-27",
+    "parsed": {
+     "id": "闽航警108/2024",
+     "kind": "notice",
+     "title": "闽航警108/24 拖带作业",
+     "publication": {
+      "raw": "2024-12-27 09:24",
+      "date": "2024-12-27",
+      "precision": "minute",
+      "epoch": 1735262640000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 728,
+     "text": "闽航警108/24 东海\n2024年12月29日1100时，&ldquo;博洋拖 5&rdquo;拖带&ldquo;中铁浚 6&rdquo;从湄洲湾至厦门港，拖带长度200米，航速5节，途经\n25&deg;12.63&prime;N，119&deg;01.37&prime;E；\n25&deg;11.45&prime;N，119&deg;00.47&prime;E；\n25&deg;07.54&prime;N，119&deg;00.17&prime;E；\n25&deg;04.49&prime;N，119&deg;00.70&prime;E；\n25&deg;02.87&prime;N，119&deg",
+     "shapes": 1,
+     "start": null,
+     "end": null
+    }
+   }
+  },
+  "gd": {
+   "url": "https://www.msa.gov.cn/1e478d409e854918bf12478b8a19f4a8/index.jhtml",
+   "status": 200,
+   "count": 4807,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/1e478d409e854918bf12478b8a19f4a8/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-05",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "SURFACE AND UNDERWATER OPERATIONS—GD777/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/215e1c233fd5acb0.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "水上水下作业—粤航警904/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/cad8a9dcfbc345e186fa70d9dce2e1b5.html",
+      "date": "2026-12-11"
+     }
+    ]
+   },
+   "pages": 241,
+   "last": {
+    "page": 241,
+    "n": 7,
+    "newest": "2020-01-09",
+    "oldest": "2020-01-06",
+    "ordered": true
+   },
+   "cross": 146,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-02",
+    "oldest": "2024-11-29",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/097c7eb85366469093dc113b6ba0dd36.html",
+    "listTitle": "TOWING AT SEA—GD207/24",
+    "listDate": "2024-12-02",
+    "parsed": {
+     "id": "GD207/2024",
+     "kind": "notice",
+     "title": "TOWING AT SEA—GD207/24",
+     "publication": {
+      "raw": "2024-12-02 16:35",
+      "date": "2024-12-02",
+      "precision": "minute",
+      "epoch": 1733128500000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 276,
+     "text": "GD207/24 SOUTH CHINA SEA M/V &ldquo;DE MEI&rdquo; TOWING M/V &ldquo;HAI YANG SHI YOU 116&rdquo; FROM 21-59.0N 113-09.3E TO 21-59.1N 113-40.0E FROM 03 TO 04 DEC. LENGTH OVERALL 600M SPEED 3.5KN SIGNAL LIGHTS AND SHAPES WILL BE EXHIBITED WIDE BERTH REQUESTED GUANGDONG MSA CHINA",
+     "shapes": 2,
+     "start": null,
+     "end": null
+    }
+   }
+  },
+  "sz": {
+   "url": "https://www.msa.gov.cn/325fdc0892b44313a63ee5c165be98ec/index.jhtml",
+   "status": 200,
+   "count": 566,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/325fdc0892b44313a63ee5c165be98ec/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-09",
+    "oldest": "2026-11-16",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "深圳茅洲河口航道水深测量—深航警139/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/5d5c8b9c283b4a7b8514b7e7f6736c57.html",
+      "date": "2026-12-09"
+     },
+     {
+      "title": "大铲航道水深测量—深航警138/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/0949646d22b6465590ee7f894b82a222.html",
+      "date": "2026-12-08"
+     }
+    ]
+   },
+   "pages": 29,
+   "last": {
+    "page": 29,
+    "n": 6,
+    "newest": "2020-03-12",
+    "oldest": "2020-01-17",
+    "ordered": true
+   },
+   "cross": 16,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-27",
+    "oldest": "2024-11-15",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/6444eab3c98d40c38e251da8b8938ff4.html",
+    "listTitle": "深圳大亚湾水域举办 2025 年深圳市“新春杯”帆船赛--深航警67/24",
+    "listDate": "2024-12-27",
+    "parsed": {
+     "id": "深航警67/2024",
+     "kind": "notice",
+     "title": "深圳大亚湾水域举办 2025 年深圳市“新春杯”帆船赛--深航警67/24",
+     "publication": {
+      "raw": "2024-12-27 16:25",
+      "date": "2024-12-27",
+      "precision": "minute",
+      "epoch": 1735287900000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 137,
+     "text": "深航警67/24，大亚湾， 2025年1月1日1000时至1600时，在22-34.2N 114-33.4E 、22-34.1N 114-33.7E、22-33.9N 114-33.5E 、22-34.0N 114-33.2E 四点连线水域范围内开展帆船比赛，希各航船注意。",
+     "shapes": 1,
+     "start": 1735696800000,
+     "end": 1735718400000
+    }
+   }
+  },
+  "gx": {
+   "url": "https://www.msa.gov.cn/86de2fffff2c47f98359fd1f20d6508f/index.jhtml",
+   "status": 200,
+   "count": 1436,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/86de2fffff2c47f98359fd1f20d6508f/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-09",
+    "oldest": "2026-11-13",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "航标动态—桂航警238/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/ed471a1104004dafa192488976a303cd.html",
+      "date": "2026-12-09"
+     },
+     {
+      "title": "“桂钦消01”轮试航—桂航警237/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/3a5b755035c645cd99863647ff224d49.html",
+      "date": "2026-12-07"
+     }
+    ]
+   },
+   "pages": 72,
+   "last": {
+    "page": 72,
+    "n": 16,
+    "newest": "2020-03-07",
+    "oldest": "2019-12-20",
+    "ordered": true
+   },
+   "cross": 35,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-23",
+    "oldest": "2024-11-06",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/2624c1b0a1dd46849e945066ea844bf8.html",
+    "listTitle": "“腾峰168”拖带“恒兴033”拖航作业--桂航警120-24",
+    "listDate": "2024-12-23",
+    "parsed": {
+     "id": "通報番号未確認 gx-519f340648",
+     "kind": "notice",
+     "title": "“腾峰168”拖带“恒兴033”拖航作业--桂航警120-24",
+     "publication": {
+      "raw": "2024-12-23 19:03",
+      "date": "2024-12-23",
+      "precision": "minute",
+      "epoch": 1734951780000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 164,
+     "text": "桂航警120/24，北部湾，&ldquo;腾峰168&rdquo;于12月24日0600时至12月27日0100时拖带&ldquo;恒兴033&rdquo;从防城港至江门港，总长150米，航速6节，航经：21-34.8N 108-21.6E、20-14.6N 110-44.8E、22-14.7N 113-4.9E等处。请宽让。",
+     "shapes": 1,
+     "start": 1734991200000,
+     "end": 1735232400000
+    }
+   }
+  },
+  "hn": {
+   "url": "https://www.msa.gov.cn/d3340711057b494b8fa09eedc4c5ead9/index.jhtml",
+   "status": 200,
+   "count": 1581,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/d3340711057b494b8fa09eedc4c5ead9/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-10",
+    "oldest": "2026-12-06",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "取消琼航警263/26—琼航警274/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/072a48b337f542e3a657aaed65c96a16.html",
+      "date": "2026-12-10"
+     },
+     {
+      "title": "CANCEL HN255/26—HN266/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/aa1e2ba5be11fc76.html",
+      "date": "2026-12-10"
+     }
+    ]
+   },
+   "pages": 80,
+   "last": {
+    "page": 80,
+    "n": 1,
+    "newest": "2020-01-07",
+    "oldest": "2020-01-07",
+    "ordered": true
+   },
+   "cross": 47,
+   "crossPage": {
+    "n": 20,
+    "newest": "2025-01-02",
+    "oldest": "2024-11-22",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2025/b305552e3ebb4833a651a3d64259c3b4.html",
+    "listTitle": "航标动态----【琼航警172/24】",
+    "listDate": "2025-01-02",
+    "parsed": {
+     "id": "琼航警172/2024",
+     "kind": "notice",
+     "title": "航标动态----【琼航警172/24】",
+     "publication": {
+      "raw": "2025-01-02 10:21",
+      "date": "2025-01-02",
+      "precision": "minute",
+      "epoch": 1735784460000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 223,
+     "text": "琼航警172/24，南海，在清澜港水域设置清澜港沉船虚拟AIS航标1座（19-30.01N/110-51.23E），MMSI：994126881；希各航船注意。\nHN172/24 SOUTH CHINA SEA 1 VIRTUAL AIS ESTABLISHED：QING LAN GANG WRECK MMSI：994126881(19-30.01N/110-51.23E) CAUTION ADVISED. HAINAN MSA CHINA.",
+     "shapes": 1,
+     "start": null,
+     "end": null
+    }
+   }
+  },
+  "cj": {
+   "url": "https://www.msa.gov.cn/9340423406cc4507b2fb8af2492d2a3d/index.jhtml",
+   "status": 200,
+   "count": 1636,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/9340423406cc4507b2fb8af2492d2a3d/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-12-11",
+    "oldest": "2026-12-07",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "关于“振华 898”轮水上试验活动航行警—安海航警55/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/ca3563c1030d4f5f93ae25bf8ed46b14.html",
+      "date": "2026-12-11"
+     },
+     {
+      "title": "关于“海上驳船 1 号”“海上驳船 2 号”轮拖带作业航行警告—安海航警56/26",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/f08be14a84a8452dac21ff116a84736e.html",
+      "date": "2026-12-10"
+     }
+    ]
+   },
+   "pages": 82,
+   "last": {
+    "page": 82,
+    "n": 16,
+    "newest": "2019-04-04",
+    "oldest": "2019-01-08",
+    "ordered": true
+   },
+   "cross": 68,
+   "crossPage": {
+    "n": 20,
+    "newest": "2024-12-12",
+    "oldest": "2024-10-09",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/d2d1161ccc0844139df16bffe6af323f.html",
+    "listTitle": "岳阳海事局关于长江中游荆江河段航道整治二期工程Ⅱ标段窑监大河段航道整治大马洲护岸加固工程施工作业的航行通告(岳航通〔2024〕0051号)",
+    "listDate": "2024-12-12",
+    "parsed": {
+     "id": "通報番号未確認 cj-d7645f1401",
+     "kind": "notice",
+     "title": "岳阳海事局关于长江中游荆江河段航道整治二期工程Ⅱ标段窑监大河段航道整治大马洲护岸加固工程施工作业的航行通告(岳航通〔2024〕0051号)",
+     "publication": {
+      "raw": "2024-12-12 16:17",
+      "date": "2024-12-12",
+      "precision": "minute",
+      "epoch": 1733991420000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 372,
+     "text": "各有关单位、船舶：\n现将长江中游荆江河段航道整治二期工程Ⅱ标段窑监大河段航道整治大马洲护岸加固工程施工作业的有关事项通告如下：\n一、施工时间\n2024年12月12日-2026年8月30日。\n二、施工水域\n长江中游大马洲水道左岸侧（航道里程约299.8-301.3KM）航道外水域。\n三、施工内容\n水上抛石。\n四、施工船舶\n兴豫6399、湘岳工005、宜工绞3、祥宝1、祥灏68、鄂潜江货8516、东兴608、鄂荆州货中凯1。\n五、注意事项\n（一）施工船舶应按《内河避碰规则》中有关规定显示信号，加强值班了望，注意过往船舶动态，及时采取安全措施和应急措施。\n（二）船舶航经施工作业附近水域时，应加强了望",
+     "shapes": 0,
+     "start": 1733932800000,
+     "end": 1788105600000
+    }
+   }
+  },
+  "js-local": {
+   "url": "https://www.msa.gov.cn/d14ed012960b4064971270459a4a0d4d/index.jhtml",
+   "status": 200,
+   "count": 141,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/d14ed012960b4064971270459a4a0d4d/index_2.jhtml",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-11-27",
+    "oldest": "2026-06-01",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "关于京杭运河淮安四线船闸工程桥梁工程（跨闸工作桥与保通桥新建）施工的航行通告",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/67488a28f14a4f738c4517f45aaabb62.html",
+      "date": "2026-11-27"
+     },
+     {
+      "title": "关于淮河入海水道二期工程（淮安市境内）淮扬路高架桥建设工程（钢桁梁）专项施工实施交通管制的航行通告",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/7a55a9e7a55e4b3ea92db6d4cec6f0ef.html",
+      "date": "2026-11-04"
+     }
+    ]
+   },
+   "pages": 8,
+   "last": {
+    "page": 8,
+    "n": 1,
+    "newest": "2019-12-27",
+    "oldest": "2019-12-27",
+    "ordered": true
+   },
+   "cross": 2,
+   "crossPage": {
+    "n": 20,
+    "newest": "2026-05-28",
+    "oldest": "2023-12-11",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/6dd9c1baf47448058dccbf373d8f7bb7.html",
+    "listTitle": "关于京杭运河无锡洛社向化二号桥新桥 吊装施工的航行通告",
+    "listDate": "2026-05-28",
+    "parsed": {
+     "id": "通報番号未確認 js-local-1a6df924be",
+     "kind": "notice",
+     "title": "关于京杭运河无锡洛社向化二号桥新桥 吊装施工的航行通告",
+     "publication": {
+      "raw": "2026-05-28 09:21",
+      "date": "2026-05-28",
+      "precision": "minute",
+      "epoch": 1779931260000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 442,
+     "text": "因 京杭运河无锡洛社向化二号桥新桥吊装施工 需要，为确保过往船舶的航行安全和施工顺利进行，现将有关事项通告如下：\n一 ． 施工时间\n202 6 年 5 月 29 日 ~6 月 3 日 。\n二 ．水上交通管制时间及措施\n2026 年 6 月 2 日 8:30~12:30 ，实行双向封航的交通管制措施。\n三． 施工水域 及内容\n京杭运河无锡洛社段向化二号桥 上下游各 500 米水域范围 ，进行向化二号桥新桥吊装施工。\n四． 注意事项\n根据通航环境及临时靠泊条件，上行船舶临时停靠起点位于惠运大桥，下行船舶临时停靠起点位于西环路桥附近；水上交通管理部门将根据施工需要及航道通航状况，适时调整上、下行船舶",
+     "shapes": 0,
+     "start": 1779984000000,
+     "end": 1780502400000
+    }
+   }
+  },
+  "jx-local": {
+   "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/aqxx/hxjg/jxsdfhsju/index.html",
+   "status": 200,
+   "count": 48,
+   "limit": 20,
+   "pagination": {
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/aqxx/hxjg/jxsdfhsju/index_2.html",
+    "singlePage": false
+   },
+   "page1": {
+    "n": 20,
+    "newest": "2026-08-10",
+    "oldest": "2025-07-11",
+    "ordered": true,
+    "undated": 0,
+    "sample": [
+     {
+      "title": "九江市港口航运管理局关于启动防台风三级应急响应的通告",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/aee7797dc93643619ac9b7d0a6481a43.html",
+      "date": "2026-08-10"
+     },
+     {
+      "title": "宜春市交通运输局关于暑期赣江宜春段水域安全航行的航行警告",
+      "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2026/3a32d95f890c40c69bc24cc8ff003d8e.html",
+      "date": "2026-08-06"
+     }
+    ]
+   },
+   "pages": 3,
+   "last": {
+    "page": 3,
+    "n": 8,
+    "newest": "2021-05-14",
+    "oldest": "2015-11-09",
+    "ordered": true
+   },
+   "cross": 2,
+   "crossPage": {
+    "n": 20,
+    "newest": "2025-06-16",
+    "oldest": "2021-10-15",
+    "ordered": true,
+    "undated": 0
+   },
+   "unordered": [],
+   "article": {
+    "status": 200,
+    "url": "https://www.msa.gov.cn/html/cnmsa/hxaq/article/2025/1e06781425474a019629c330fc4a87a6.html",
+    "listTitle": "吉安市地方海事局关于吉安市青原区举办“庐陵之光”烟花情景剧活动的航行警告",
+    "listDate": "2025-06-16",
+    "parsed": {
+     "id": "通報番号未確認 jx-local-e5ec7c7bf2",
+     "kind": "notice",
+     "title": "吉安市地方海事局关于吉安市青原区举办“庐陵之光”烟花情景剧活动的航行警告",
+     "publication": {
+      "raw": "2025-06-16 16:54",
+      "date": "2025-06-16",
+      "precision": "minute",
+      "epoch": 1750064040000,
+      "basis": "meta-pubdate",
+      "zone": "UTC+8 app convention; source timezone unmarked"
+     },
+     "textLength": 530,
+     "text": "各有关单位、各船舶：\n经吉安市青原区区委区政府批准，决定于2025年6月20日在吉安市青原区富滩镇滩头村赣江水域举行&ldquo;庐陵之光&rdquo;烟花实景剧特别版烟花秀。现将有关注意事项警告如下：\n1、烟花燃放时间：2025年6月16日 20:30&mdash;21:30\n2025年6月20日 20:30&mdash;21:30\n2025年6月21日 20:30&mdash;21:30\n2、临时水面交通管制时间：2025年6月16日 18:00&mdash;22:00\n2025年6月20日 18:00&mdash;22:00\n2025年6月21日 18:00&mdash;22:00\n3、",
+     "shapes": 0,
+     "start": null,
+     "end": null
+    }
+   }
+  }
+ },
+ "requests": 150
+}
