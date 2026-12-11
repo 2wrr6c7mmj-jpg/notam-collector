@@ -543,12 +543,14 @@ test('articles of a day cut short are counted once when the day is read again', 
 });
 
 test('rows removed above, where the rows moved up share the oldest day read, are still read on their day', async () => {
-  for (const removed of [21, 25, 30, 39]) {
+  // Also with a row dated weeks older than the rows around it on page 1.
+  for (const [removed, mis] of [21, 25, 30, 39].flatMap((n) => [[n, false], [n, true]])) {
     const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
     // Seven rows a day, 20 a page.
     const shRows = [];
     for (const d of days('2025-01-01', '2025-01-31')) for (let i = 0; i < 7; i++) shRows.push(row(`k${d.replaceAll('-', '')}x${i}`, d, i));
     shRows.push(row('old', '2024-12-30', 0));
+    if (mis) shRows.splice(3, 0, row('mis', '2025-01-02', 99));
     const s = site({[SH.url]: shRows}, {limit: 20});
     let down = true;
     const fetcher = async (url, init) => (down && url.endsWith('index_5.jhtml') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
@@ -563,8 +565,8 @@ test('rows removed above, where the rows moved up share the oldest day read, are
     assert.equal(r.state.done, true);
     const all = days('2025-01-01', '2025-01-31').flatMap((d) => (read(dir, d) || []).map((x) => ({...x, day: d})));
     const want = shRows.filter((x) => x.id !== 'old').length + gone.filter((g) => all.some((x) => x.url.endsWith(`/${g.id}.html`))).length;
-    assert.equal(all.length, want, `removed ${removed}`);
-    for (const x of shRows.filter((x) => x.id !== 'old')) assert.ok(all.some((y) => y.url.endsWith(`/${x.id}.html`)), `removed ${removed}: ${x.id} missing`);
+    assert.equal(all.length, want, `removed ${removed}${mis ? ', mis' : ''}`);
+    for (const x of shRows.filter((x) => x.id !== 'old')) assert.ok(all.some((y) => y.url.endsWith(`/${x.id}.html`)), `removed ${removed}${mis ? ', mis' : ''}: ${x.id} missing`);
     assert.equal(new Set(all.map((x) => x.url)).size, all.length);
     assert.ok(all.every((x) => !x.late && x.listDate === x.day), `removed ${removed}`);
   }
@@ -734,6 +736,9 @@ test('more rows than LATE_LIMIT turning up after their day was written stop the 
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
   const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01'});
   assert.match(r.stopped, /^failed: 51 rows of 2024-12-01 came after their own day was written/);
+  // Only a person can end it: said at once.
+  assert.equal(r.state.stopped.person, true);
+  assert.match(r.alert, /^waits for a person/);
   // Stopped before reading any article of that day.
   assert.ok(!calls.some((u) => /\/(x\d+|a1)\.html$/.test(u)));
   assert.deepEqual(ids(read(dir, '2024-12-03')), ['a3']);

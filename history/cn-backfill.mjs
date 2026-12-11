@@ -300,13 +300,15 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           }
           const rows = listRows(html, source.url);
           if (!rows.length) throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
-          // A page read again whose rows are all older than any row read in the
-          // list, none of them seen: rows were removed above it and some moved
-          // up past it, so go back a page before going on. (Rows added on top
-          // move rows down instead, which are no older than the oldest read.)
+          // A page read again whose rows are none of them seen and no newer
+          // than the newest row it held before: rows were removed above it and
+          // some moved up past it, so go back a page before going on. (Rows
+          // added on top move seen rows down instead.) Not the oldest row of
+          // the list: a row dated out of order would hold that far back.
           const known = (r) => list.seen?.includes(r.url) || state.recent[r.url] || state.pending.some((p) => p.url === r.url);
           const dated = rows.filter((r) => r.date);
-          if (n === list.page && n > 1 && list.oldest && dated.length && dated.every((r) => r.date <= list.oldest) && !rows.some(known)) {
+          const top = list.past ?? list.oldest;
+          if (n === list.page && n > 1 && top && dated.length && dated.every((r) => r.date <= top) && !rows.some(known)) {
             backs[source.id] = (backs[source.id] || 0) + 1;
             if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
             list.page = n - 1;
@@ -346,7 +348,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       const take = state.pending.filter((p) => p.date >= day);
       // Counted before any article is read: a stop here costs no requests.
       const late = take.filter((p) => p.date > day).length;
-      if (late > LATE_LIMIT) throw new Error(`${late} rows of ${day} came after their own day was written; a list is being read again`);
+      if (late > LATE_LIMIT) throw new Person(`${late} rows of ${day} came after their own day was written; a list is being read again`);
       const rows = [];
       // Whether each article was read (r) or not (x), added to the window
       // once the day is written. 404, 410 and unreachable count as not read,
