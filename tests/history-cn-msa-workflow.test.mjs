@@ -116,28 +116,38 @@ test('a run whose days cannot be committed switches the workflow off', () => {
   assert.match(text, /^\s+actions: write$/m);
 });
 
-test('a backfill stopped for good fails its runs, so that someone hears of it', async () => {
+test('a backfill that needs a look fails its runs, so that someone hears of it', async () => {
   const text = yml();
-  const at = text.indexOf('- name: Fail while the backfill waits for a person');
+  const at = text.indexOf('- name: Fail while the backfill needs a look');
   assert.ok(at > text.indexOf('- name: Switch the workflow off when its days cannot be committed'));
   const step = text.slice(at);
-  assert.match(step, /if: \$\{\{ success\(\) && steps\.read\.outputs\.held == 'true' \}\}/);
+  assert.match(step, /if: \$\{\{ success\(\) && steps\.read\.outputs\.alert == 'true' \}\}/);
   assert.match(step, /exit 1/);
-  // The reading step says held=true once the stops reach MAX_STOPS, or a stop waits for a person.
+  // The reading step says alert=true, with the reason, once the stops reach
+  // MAX_STOPS, a stop waits for a person, or no day was written for STALE_MS.
   const {bureaus} = await import('../history/cn-msa.mjs');
-  const {writeState, MAX_STOPS} = await import('../history/cn-backfill.mjs');
-  for (const [count, held, person] of [[MAX_STOPS, 'true', false], [1, 'false', false], [1, 'true', true]]) {
+  const {writeState, MAX_STOPS, STALE_MS} = await import('../history/cn-backfill.mjs');
+  const old = new Date(Date.now() - STALE_MS - 3600000).toISOString();
+  for (const [count, alert, person, updatedAt, why] of [
+    [MAX_STOPS, 'true', false, null, /stopped after \d+ stops in a row: failed: test/],
+    [1, 'false', false, null, null],
+    [1, 'true', true, null, /waits for a person \(stop 1\): failed: test/],
+    [1, 'true', false, old, /no day written since .*failed: test/],
+  ]) {
     const dir = tmp(), out = path.join(tmp(), 'out');
     writeFileSync(out, '');
     const ids = bureaus().map((b) => b.id);
     writeState(dir, {
       bureaus: ids, from: '2015-01-01', end: '2026-12-03', next: '2026-12-03',
       lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false, seen: []}])),
-      pending: [], recent: {}, skipped: [], unread: {window: '', stops: 0}, days: {}, done: false,
+      pending: [], recent: {}, skipped: [], unread: {window: '', stops: 0}, days: {}, done: false, ...(updatedAt ? {updatedAt} : {}),
       stopped: {at: new Date().toISOString(), reason: 'failed: test', refused: false, retryNow: false, count, ...(person ? {person: true} : {})},
     });
     const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-transform-types', '--import', path.join(ROOT, 'runtime/register.mjs'), path.join(ROOT, 'history/cn-backfill.mjs'), '--dir', dir, '--output', out], {cwd: ROOT, encoding: 'utf8'});
     assert.equal(r.status, 0, r.stderr);
-    assert.match(readFileSync(out, 'utf8'), new RegExp(`^held=${held}$`, 'm'));
+    const o = readFileSync(out, 'utf8');
+    assert.match(o, new RegExp(`^alert=${alert}$`, 'm'));
+    if (alert === 'true') assert.match(r.stdout, new RegExp(`::error::Past China MSA warnings need a look: ${why.source}`));
+    else assert.doesNotMatch(r.stdout, /::error::/);
   }
 });

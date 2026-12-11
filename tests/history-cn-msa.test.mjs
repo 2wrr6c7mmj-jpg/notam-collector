@@ -4,7 +4,7 @@ import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {bureaus, listSize, listRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
-import {backfill, client, readState, waitAfterStop, MAX_STOPS, MAX_BACK, LATE_LIMIT, FAIL_RUNS, UNREAD_LIMIT} from '../history/cn-backfill.mjs';
+import {backfill, client, readState, waitAfterStop, MAX_STOPS, MAX_BACK, LATE_LIMIT, FAIL_RUNS, UNREAD_LIMIT, STALE_MS} from '../history/cn-backfill.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/cn-msa/${name}`, import.meta.url), 'utf8');
 const SH = bureaus().find((b) => b.id === 'sh');
@@ -389,9 +389,20 @@ test('unread articles stop the backfill across runs and days, wait, and stay sto
   assert.equal(first.state.stopped.retryNow, false);
   assert.equal(first.state.stopped.unread, true);
   assert.ok(first.days >= 5);
-  let r = first, runs = 1;
-  while (r.more && runs < 200) { r = await backfill({...opts, search: quiet(fetcher, clock)}); runs++; }
+  let r = first, runs = 1, held = 0;
+  // The chain hands over until the second stop at one place; the scheduled
+  // runs, three hours apart, go on from there and say why.
+  while (waitAfterStop(r.state.stopped) !== Infinity && runs < 400) {
+    if (!r.more) {
+      assert.match(r.alert, /^waits for a person \(stop \d\): failed: 20 of the last/);
+      held++; clock.t += 3 * 3600000;
+    }
+    r = await backfill({...opts, search: quiet(fetcher, clock)}); runs++;
+    if (r.state.stopped?.person) assert.equal(r.more, false, 'handed over while waiting for a person');
+  }
+  assert.ok(held > 0);
   assert.equal(r.more, false);
+  assert.match(r.alert, /^stopped after 8 stops in a row/);
   assert.equal(r.state.done, false);
   assert.equal(r.state.stopped.count, MAX_STOPS);
   assert.equal(waitAfterStop(r.state.stopped), Infinity);
@@ -1259,4 +1270,48 @@ test('real last pages of an old and a static list (2026-12-11) read every row, w
     assert.ok(rows.every((r) => r.date && !r.attachment), id);
     assert.deepEqual(listRows(bare(html), source.url).map((r) => [r.url, r.date]), rows.map((r) => [r.url, r.date]), id);
   }
+});
+
+test('a backfill that writes no day for two days says it needs a look and leaves the next run to the schedule', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  let down = true;
+  const rows = [row('b1', '2024-12-02', 1), row('b2', '2024-12-02', 2), row('a1', '2024-12-01', 3), row('a0', '2024-11-30', 0)];
+  const fail = () => (down ? 502 : undefined);
+  const {fetcher} = site({[SH.url]: rows}, {articles: {b1: fail, b2: fail}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const t0 = clock.t;
+  const opts = {dir, now: () => clock.t, sleep: async (ms) => { clock.t += ms; }, sources: [SH], end: '2024-12-02', from: '2024-12-01', waitMaxMs: 90 * 60000};
+  let r, first = null;
+  for (let i = 0; i < 100 && !first; i++) {
+    r = await backfill({...opts, search: quiet(fetcher, clock)});
+    if (r.alert) first = r;
+    else {
+      assert.ok(clock.t - t0 <= STALE_MS + 3 * 3600000, `no alert after ${(clock.t - t0) / 3600000} h`);
+      if (!r.more) clock.t += 3 * 3600000;
+    }
+  }
+  assert.ok(first, 'never said it needs a look');
+  assert.ok(clock.t - t0 > STALE_MS);
+  assert.ok(first.state.stopped.count < MAX_STOPS);
+  assert.match(first.alert, /^no day written since 2026-12-11T00:00:\d\d.\d+Z; last stop: failed: .*answered 502/);
+  assert.equal(first.more, false);
+  // Once days are written again, the runs hand over again.
+  down = false;
+  clock.t += 24 * 3600000;
+  r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.done, true, r.stopped);
+  assert.equal(r.alert, null);
+});
+
+test('a page gone and then failing when read again at the end of a run out of time stops the run', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  let g1 = 0;
+  const rows = [row('a2', '2024-12-02', 2), row('g1', '2024-12-02', 8), row('g2', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  // g1 answers 404, then 502 as the run runs out of time.
+  const {fetcher} = site({[SH.url]: rows}, {articles: {g1: () => (g1++ === 0 ? 404 : ((clock.t += 10 * 3600000), 502)), g2: 404}});
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01', budgetMs: 3600000});
+  assert.match(r.stopped || '', /g1\.html answered 502/);
+  assert.ok(waitAfterStop(r.state.stopped) > 0);
+  assert.equal(read(dir, '2024-12-02'), null);
 });

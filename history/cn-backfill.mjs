@@ -52,6 +52,8 @@ export const FAIL_SPAN_MS = 24 * 3600000;
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
+/** A backfill that has written no day for this long asks for a look. */
+export const STALE_MS = 48 * 3600000;
 
 /** The source said no (401, 403, 412, 429, a restriction page, a redirect of a list; an article turned away while the bureau's list cannot be read either): runs wait a day. */
 export class Refused extends Error {}
@@ -81,6 +83,20 @@ export function writeState(dir, state) {
 }
 
 /** How long runs wait after the last stop, or Infinity once stopped for good. */
+/**
+ * Why the backfill needs someone to look, or null: stopped for good, a stop
+ * only a person can end, or no day written for STALE_MS. Runs then fail, and
+ * the chain leaves the next run to the schedule, whose failures are heard.
+ */
+export function needsLook(state, t) {
+  if (state.done) return null;
+  const s = state.stopped;
+  if (waitAfterStop(s) === Infinity) return `stopped after ${s.count} stops in a row: ${s.reason}`;
+  if (s?.person) return `waits for a person (stop ${s.count}): ${s.reason}`;
+  if (state.updatedAt && t - Date.parse(state.updatedAt) > STALE_MS) return `no day written since ${state.updatedAt}${s ? `; last stop: ${s.reason}` : ''}`;
+  return null;
+}
+
 export function waitAfterStop(stopped) {
   if (!stopped) return 0;
   if ((stopped.count || 0) >= MAX_STOPS) return Infinity;
@@ -160,8 +176,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   let started = now();
   const chain = waitMaxMs > 0;
   let state = readState(dir) ?? newState(end, from, sources.map((s) => s.id));
-  const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false};
+  const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false, alert: null};
   if (state.done) return {...out, state};
+  // The first run counts its time without a day from its start.
+  state.updatedAt ||= new Date(started).toISOString();
   state.skipped ||= [];
   state.unread ||= {window: '', stops: 0};
   state.failing ||= {};
@@ -179,7 +197,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     }
     if (!chain || wait === Infinity || left > waitMaxMs) {
       out.waiting = true;
-      out.more = chain && wait !== Infinity;
+      out.alert = needsLook(state, now());
+      out.more = chain && wait !== Infinity && !out.alert;
       out.stopped = wait === Infinity ? `stopped after ${state.stopped.count} stops in a row: ${state.stopped.reason}` : null;
       return {...out, state};
     }
@@ -402,7 +421,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       // site that loses pages for a while does not leave them gone for good.
       for (const [i, row] of rows.entries()) {
         if (!['http-404', 'http-410'].includes(row.status)) continue;
-        if (over()) { out.more = true; break run; }
+        if (over()) {
+          if (failed) throw failed;
+          out.more = true; break run;
+        }
         const p = take.find((x) => x.url === row.url);
         try {
           const html = await search.get(row.url, {article: true});
@@ -473,6 +495,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     state.stopped = {at: new Date(now()).toISOString(), reason: out.stopped, refused, retryNow, ...(unread ? {unread: true} : {}), ...(person ? {person: true} : {}), count};
     out.more = chain ? state.stopped.count < MAX_STOPS : retryNow;
   }
+  out.alert = needsLook(state, now());
+  if (out.alert) out.more = false;
   writeState(dir, state);
   return {...out, state};
 }
@@ -498,9 +522,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     `From ${s.from} to ${s.end}, next ${s.next}${s.done ? ' (done)' : ''}; ${s.pending.length} listed rows waiting for their day; ${s.skipped?.length || 0} undated rows set aside.`,
     `Rows so far by status: ${Object.entries(Object.values(s.days).reduce((t, d) => { for (const [k, v] of Object.entries(d.status || {})) t[k] = (t[k] || 0) + v; return t; }, {})).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`,
     ...(r.stopped ? [`Stopped: ${r.stopped}`] : []),
+    ...(r.alert ? [`Needs a look: ${r.alert}`] : []),
   ];
   console.log(lines.join('\n'));
   if (a.summary) appendFileSync(a.summary, lines.join('\n\n') + '\n');
-  if (r.stopped) console.log(`::warning::${r.stopped}`);
-  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\nheld=${waitAfterStop(s.stopped) === Infinity || s.stopped?.person ? 'true' : 'false'}\n`);
+  if (r.alert) console.log(`::error::Past China MSA warnings need a look: ${r.alert}`);
+  else if (r.stopped) console.log(`::warning::${r.stopped}`);
+  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\nalert=${r.alert ? 'true' : 'false'}\n`);
 }
