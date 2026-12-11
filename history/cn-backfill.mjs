@@ -188,7 +188,7 @@ function newState(end, from, ids, urls) {
  * One run. Returns {days, rows, more, stopped, waiting, slept, state}. The
  * source's failures end the run with `stopped` set; days written are kept.
  */
-export async function backfill({dir, search = client(), retry = false, waitMaxMs = 0, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 240 * 60000, end = END_DAY, from = FROM_DAY, sources = bureaus()}) {
+export async function backfill({dir, search = client(), retry = false, waitMaxMs = 0, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 240 * 60000, end = END_DAY, from = FROM_DAY, sources = bureaus(), code = process.env.GITHUB_SHA || null}) {
   let started = now();
   const chain = waitMaxMs > 0;
   let state = readState(dir) ?? newState(end, from, sources.map((s) => s.id), sources.map((s) => s.url));
@@ -515,7 +515,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       writeFileSync(file, packDay(rows));
       const by = {}, status = {};
       for (const r of rows) { by[r.bureau] = (by[r.bureau] || 0) + 1; status[r.status] = (status[r.status] || 0) + 1; }
-      state.days[day] = {rows: rows.length, by, status, ...(late ? {late} : {})};
+      // The commit of the code that read the day: the parser may change on main.
+      state.days[day] = {rows: rows.length, by, status, ...(late ? {late} : {}), ...(code ? {code} : {})};
       for (const p of take) { state.recent[p.url] = day; delete state.failing[p.url]; }
       const keep = addDays(day, RECENT_DAYS);
       for (const [u, d] of Object.entries(state.recent)) if (d > keep) delete state.recent[u];

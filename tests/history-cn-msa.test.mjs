@@ -10,7 +10,7 @@ const fixture = (name) => readFileSync(new URL(`./fixtures/cn-msa/${name}`, impo
 const SH = bureaus().find((b) => b.id === 'sh');
 const LN = bureaus().find((b) => b.id === 'ln');
 
-test('every MSA list the collector reads is read, the inland ones too', () => {
+test('every list of www.msa.gov.cn the collector reads is read, the inland ones too', () => {
   assert.equal(bureaus().length, 16);
   for (const id of ['ln', 'sh', 'hn', 'cj', 'js-local', 'jx-local']) assert.ok(BUREAU_IDS.includes(id));
   const jx = bureaus().find((b) => b.id === 'jx-local');
@@ -1514,4 +1514,22 @@ test('a list read from another address than the backfill began with stops the ru
   assert.deepEqual(readState(dir).urls, {sh: SH.url});
   await assert.rejects(backfill({...opts, sources: [{...SH, url: SH.url.replace('index.jhtml', 'other/index.jhtml')}]}), /list address of sh changed/);
   await assert.doesNotReject(backfill({...opts, sources: [SH]}));
+});
+
+test("an article's attachments and pictures in its body are kept with its text, not the page's foot", async () => {
+  const html = fixture('sh-article.html').replace(/(<div class="foot_but")/, '施工水域示意图见附件<a href="/upload/x/abc.pdf#p">abc.pdf</a><img src=\'area.png\'><a href="javascript:void(0)">x</a>$1');
+  const r = await articleRow(html, {url: 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/a.html', title: '东海航警', date: '2024-12-06', raw: '2024-12-06'}, SH);
+  assert.equal(r.status, 'read');
+  assert.match(r.text, /施工水域示意图见附件/);
+  assert.deepEqual(r.links, [{kind: 'link', url: 'https://www.msa.gov.cn/upload/x/abc.pdf'}, {kind: 'image', url: 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/area.png'}]);
+  const plain = await articleRow(fixture('sh-article.html'), {url: 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/a.html', title: '东海航警', date: '2024-12-06', raw: '2024-12-06'}, SH);
+  assert.equal(plain.links, undefined);
+});
+
+test('each day written keeps the commit of the code that read it', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const {fetcher} = site({[SH.url]: [row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)]});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-01', from: '2024-12-01', code: 'abc123'});
+  assert.equal(r.state.days['2024-12-01'].code, 'abc123');
 });

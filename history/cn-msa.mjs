@@ -16,8 +16,10 @@ import {navSources} from '../site/lib/nav-sources.ts';
 
 export const BASE = 'https://www.msa.gov.cn';
 export const USER_AGENT = 'notam-archive';
-/** Every MSA list the collector reads: the sea bureaus, then the inland ones
- * (Changjiang, Jiangsu and Jiangxi local MSAs). */
+/** The collector's MSA lists on www.msa.gov.cn: the sea bureaus, then the
+ * inland ones (Changjiang, Jiangsu and Jiangxi local MSAs). The bureaus' own
+ * sites the collector also reads (zj-web, js-web, cj-web, hlj) are not read
+ * back: their lists are of other forms. */
 export const BUREAU_IDS = ['ln', 'tj', 'hb', 'sd', 'lyg', 'js', 'sh', 'zj', 'fj', 'gd', 'sz', 'gx', 'hn', 'cj', 'js-local', 'jx-local'];
 export const bureaus = () => BUREAU_IDS.map((id) => {
   const s = navSources.find((x) => x.id === id);
@@ -103,6 +105,41 @@ export const restricted = (html) => /ACCESS DENIED|<title[^>]*>\s*(?:安全验�
 /** The page carries the marks of an MSA article (its ArticleTitle or PubDate meta). */
 export const articleMarks = (html) => [...String(html).matchAll(/<meta\b[^>]*>/gi)].some((m) => /\bname\s*=\s*["']?(?:ArticleTitle|PubDate)\b/i.test(m[0]));
 
+const BODY_START = /<(div|article)\b[^>]*(?:class|id)\s*=\s*["'](?:ch_p|zjy_main|article|article-content|article_content|TRS_Editor|TRS_UEDITOR|view|Custom_UnionStyle|content-body|art-content|zoom|zoomcon|detail-content)(?:\s[^"']*)?["'][^>]*>/gi;
+
+/**
+ * The links and pictures in an article's body (attachments, area charts),
+ * which its text loses: the body the collector's parser reads (the first
+ * such element, closed, without the page's foot), each address resolved
+ * against the page, without its fragment, once.
+ */
+export function bodyLinks(html, url) {
+  html = String(html).replace(/<!--[\s\S]*?-->/g, '');
+  const start = new RegExp(BODY_START.source, 'gi');
+  let m;
+  while ((m = start.exec(html))) {
+    const tokens = new RegExp(`</?${m[1]}\\b[^>]*>`, 'gi');
+    tokens.lastIndex = start.lastIndex;
+    let depth = 1, t;
+    while ((t = tokens.exec(html))) {
+      depth += /^<\//.test(t[0]) ? -1 : 1;
+      if (depth) continue;
+      const body = html.slice(start.lastIndex, t.index).replace(/<div\b[^>]*class=["']foot_but["'][^>]*>[\s\S]*/i, '');
+      const out = [];
+      for (const a of body.matchAll(/<(a|img)\b[^>]*?\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+        const raw = (a[3] ?? a[4] ?? a[5] ?? '').trim();
+        let u;
+        try { u = new URL(raw.replace(/&amp;/g, '&'), url); } catch { continue; }
+        if (!['http:', 'https:'].includes(u.protocol)) continue;
+        u.hash = '';
+        if (!out.some((x) => x.url === u.href)) out.push({kind: a[1].toLowerCase() === 'img' ? 'image' : 'link', url: u.href});
+      }
+      return out.slice(0, 50);
+    }
+  }
+  return [];
+}
+
 /**
  * One stored row from an article page. `text` is the body as the collector
  * reads it. status: 'read'; 'no-body' (an article page whose body the parser
@@ -130,6 +167,7 @@ export async function articleRow(html, listed, source, now = Date.now()) {
     references: c.references,
     publication: c.publication && {raw: c.publication.raw, date: c.publication.date, precision: c.publication.precision, epoch: c.publication.epoch},
     text: c.originals[0].text,
+    ...(() => { const links = bodyLinks(html, listed.url); return links.length ? {links} : {}; })(),
   };
 }
 
