@@ -35,7 +35,8 @@ export const RECENT_DAYS = 45;
 export const SEEN_URLS = 100;
 /** A list page read longer ago than this is read again before the next one: rows removed above it move rows up past it. */
 export const REREAD_MS = 10 * 60000;
-/** A run stops when this many of its articles, and more than half, were not read. */
+/** The backfill stops when this many of the last UNREAD_WINDOW articles (404 and 410 aside) were not read. */
+export const UNREAD_WINDOW = 40;
 export const UNREAD_LIMIT = 20;
 /** The page kept with a row whose body was not read, to read it again later. */
 export const KEEP_HTML = 60000;
@@ -44,8 +45,10 @@ export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
 
-/** The source said no (401, 403, 429, a restriction page, a redirect of a list; an article turned away while the bureau's list cannot be read either): runs wait a day. */
+/** The source said no (401, 403, 412, 429, a restriction page, a redirect of a list; an article turned away while the bureau's list cannot be read either): runs wait a day. */
 export class Refused extends Error {}
+/** Too many recent articles were not read: the parser or the site needs a look. Not retried at once, and counted across days written. */
+export class Unread extends Error {}
 /** An answer a retry would not change (a 3xx not followed, or another 4xx). */
 export class Final extends Error {
   constructor(message, status, location) { super(message); this.status = status; this.location = location; }
@@ -94,7 +97,8 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
         await pace();
         const r = await fetcher(url, {headers: {'user-agent': USER_AGENT}, redirect: 'manual', signal: AbortSignal.timeout(60000)});
         if (missingOk && r.status === 404) return null;
-        if ([401, 403, 429].includes(r.status)) throw new Refused(`${url} answered ${r.status}`);
+        // 412 is what the bot checks of Chinese government sites answer.
+        if ([401, 403, 412, 429].includes(r.status)) throw new Refused(`${url} answered ${r.status}`);
         if (r.status >= 300 && r.status < 400) {
           const location = r.headers?.get?.('location') || '';
           const next = article && [301, 302, 303, 307, 308].includes(r.status) ? articleRedirect(url, location) : null;
@@ -104,7 +108,7 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
             i--;
             continue;
           }
-          throw new Final(`${first} answered ${r.status}${visited.length ? ` after ${visited.length} redirects` : ''}`, r.status, location.slice(0, 300));
+          throw new Final(`${first} answered ${r.status}${visited.length ? ` after ${visited.length} redirects` : ''}`, r.status, safeLocation(url, location));
         }
         if (r.status >= 400 && r.status < 500) throw new Final(`${url} answered ${r.status}`, r.status);
         if (r.status !== 200) throw new Error(`${url} answered ${r.status}`);
@@ -121,12 +125,20 @@ export function client({fetcher = fetch, sleep = (ms) => new Promise((r) => setT
   return {get, get requests() { return requests; }};
 }
 
+/** Where a redirect pointed, as the collector records it: the origin and a plain path, never the query. */
+export function safeLocation(url, location) {
+  if (!location) return null;
+  let t;
+  try { t = new URL(location, url); } catch { return 'invalid'; }
+  return `${t.origin}${/^\/[a-zA-Z0-9/_.-]{0,180}$/.test(t.pathname) ? t.pathname : '/[path omitted]'}${t.search ? ' (query omitted)' : ''}`;
+}
+
 function newState(end, from, ids) {
   return {
     source: `${BASE} 航行警告 lists of the sea bureaus (rows by the day the list gives, Beijing time)`,
     bureaus: ids, from, end, next: end,
     lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false, seen: []}])),
-    pending: [], recent: {}, skipped: [], days: {}, done: false, stopped: null,
+    pending: [], recent: {}, skipped: [], unread: {window: '', stops: 0}, days: {}, done: false, stopped: null,
   };
 }
 
@@ -141,6 +153,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false};
   if (state.done) return {...out, state};
   state.skipped ||= [];
+  state.unread ||= {window: '', stops: 0};
   if (state.bureaus.join(',') !== sources.map((s) => s.id).join(',')) throw new Error('The bureau list changed since the backfill began; see the README before going on.');
   const wait = waitAfterStop(state.stopped);
   const left = state.stopped && !(retry && wait !== Infinity) ? wait - (started - Date.parse(state.stopped.at)) : 0;
@@ -163,7 +176,6 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   // an earlier run or more than REREAD_MS ago: rows removed above it would
   // otherwise move a row up past it.
   const fresh = {};
-  const unread = {articles: 0, unread: 0};
   // An article that turned the reader away: if the bureau's first list page
   // still reads, the answer is the article's own and is stored; if not, the
   // site is turning the reader away and the run stops.
@@ -178,7 +190,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   try {
     const robots = await search.get(`${BASE}/robots.txt`, {missingOk: true});
     if (robots !== null) {
-      for (const p of ['/html/cnmsa/hxaq/article/', ...sources.flatMap((s) => [new URL(s.url).pathname, new URL(pageUrl(s.url, 2)).pathname])]) {
+      for (const p of ['/html/cnmsa/hxaq/article/', '/0123456789abcdef.jhtml', ...sources.flatMap((s) => [new URL(s.url).pathname, new URL(pageUrl(s.url, 2)).pathname])]) {
         if (!robotsAllows(robots, p)) throw new Refused(`robots.txt now disallows ${p}`);
       }
     }
@@ -205,6 +217,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
             if (size && n > size.pages) { list.finished = true; break; }
             throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
           }
+          // A page read again with none of the list's recent rows on it: rows
+          // were removed above it and some moved up past it, so go back one.
+          const back = n === list.page && n > 1 && list.seen?.length && !rows.some((r) => list.seen.includes(r.url));
           const pending = new Set(state.pending.map((p) => p.url));
           const seen = new Set(list.seen || []);
           for (const r of rows) {
@@ -221,7 +236,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           const dates = rows.map((r) => r.date).filter(Boolean).sort();
           if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
           list.seen = [...new Set([...rows.map((r) => r.url), ...(list.seen || [])])].slice(0, SEEN_URLS);
-          list.page = n;
+          list.page = back ? n - 1 : n;
+          if (back) delete fresh[source.id];
           const oldest = dates[0];
           if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
           writeState(dir, state);
@@ -250,15 +266,17 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           if (odd && !(await listStillReads(source))) throw new Refused(`${p.url} answered ${row.status}, and the ${source.id} list does not read either`);
           if (html && ['no-body', 'parse-error', 'not-article'].includes(row.status)) row.html = String(html).slice(0, KEEP_HTML);
         }
-        if (row.status !== 'attachment') {
-          unread.articles++;
-          if (row.status !== 'read') unread.unread++;
+        if (!['attachment', 'http-404', 'http-410'].includes(row.status)) {
+          const w = (state.unread.window + (row.status === 'read' ? 'r' : 'x')).slice(-UNREAD_WINDOW);
+          state.unread.window = w;
+          const bad = w.split('x').length - 1;
+          if (w.length === UNREAD_WINDOW && bad <= 2) state.unread.stops = 0;
+          if (bad >= UNREAD_LIMIT) throw new Unread(`${bad} of the last ${w.length} articles were not read (at ${p.url}, ${row.status}); the parser or the site needs a look`);
         }
         if (p.date > day) row.late = true;
         row.readAt = new Date(now()).toISOString();
         rows.push(row);
       }
-      if (unread.unread >= UNREAD_LIMIT && unread.unread * 2 > unread.articles) throw new Error(`${unread.unread} of ${unread.articles} articles in this run were not read (last ${day}); the parser may need a look`);
       // Only a full checkout has the day files; the workflow's stage step is
       // what keeps the branch append only.
       const file = path.join(dir, dayPath(day));
@@ -280,10 +298,17 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     }
     if (state.next < state.from) { state.done = true; out.more = false; }
   } catch (e) {
-    const refused = e instanceof Refused;
-    const retryNow = !refused && out.days > 0;
+    const refused = e instanceof Refused, unread = e instanceof Unread;
+    const retryNow = !refused && !unread && out.days > 0;
+    let count = (state.stopped?.count || 0) + 1;
+    if (unread) {
+      // Days written in between do not reset this count; a clean stretch of articles does.
+      state.unread.stops = (state.unread.stops || 0) + 1;
+      state.unread.window = '';
+      count = Math.max(count, state.unread.stops);
+    }
     out.stopped = `${refused ? 'refused' : 'failed'}: ${e.message}`;
-    state.stopped = {at: new Date(now()).toISOString(), reason: out.stopped, refused, retryNow, count: (state.stopped?.count || 0) + 1};
+    state.stopped = {at: new Date(now()).toISOString(), reason: out.stopped, refused, retryNow, ...(unread ? {unread: true} : {}), count};
     out.more = chain ? state.stopped.count < MAX_STOPS : retryNow;
   }
   writeState(dir, state);

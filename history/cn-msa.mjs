@@ -60,7 +60,7 @@ export function articleRedirect(url, location) {
   const originalId = new URL(url).pathname.match(ARTICLE_PATH)?.[1];
   const shortId = target.pathname.match(/^\/([a-f\d]{16,64})\.jhtml$/i)?.[1];
   const clean = !target.username && !target.password && !target.search && !target.hash && !target.port;
-  const verifiedShort = !!(originalId && shortId && shortId.toLowerCase() === originalId.toLowerCase());
+  const verifiedShort = !!(originalId && shortId === originalId);
   if (verifiedShort && clean && target.hostname === 'www.msa.gov.cn' && ['http:', 'https:'].includes(target.protocol)) target.protocol = 'https:';
   if (target.origin !== BASE || !clean || target.href === url) return null;
   return ARTICLE_PATH.test(target.pathname) || verifiedShort ? target.href : null;
