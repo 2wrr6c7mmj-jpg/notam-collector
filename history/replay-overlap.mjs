@@ -7,7 +7,10 @@
 //
 //   - notices on one side only, each with every reason that applies: the main
 //     one (reasons of time before reasons of form) and the others (`also`);
-//     for the published side, also the series (number's letter) by location;
+//     for the published side, also the series (number's letter) by location
+//     and main reason; a number given again to another notice months away
+//     (series that wrap within a year) is not taken for this one
+//     (sameNotice);
 //   - notices on both sides whose text or times differ (a text that differs
 //     in white space only is counted apart);
 //   - notices on both sides whose shapes differ.
@@ -140,14 +143,24 @@ function lookups(index, rows) {
     const number = baseNumber(row?.NOTAM_NO) ?? baseNumber(String(row?.FULL_TEXT || '').match(/\(\s*([A-Z]?\d{4}\/\d{2})/)?.[1]);
     const location = String(row?.LOCATION || '').trim().toUpperCase();
     if (!number) continue;
-    push(rowsBy, `${location}|${number}`, row);
+    const issued = stamp(row?.ISSUE_TIME);
+    push(rowsBy, `${location}|${number}`, {row, issued});
     // The same NOTAM filed under another location: its A) names this one
     // (with the row's issue time, so that only rows issued by P count).
-    const issued = stamp(row?.ISSUE_TIME);
     if (issued === null) continue;
     for (const named of namedLocations(row?.FULL_TEXT)) if (named !== location) push(elsewhere, `${named}|${number}`, issued);
   }
   return {entries, byNumber, rowsBy, elsewhere};
+}
+
+/** Of a list of entries or rows under one number, those of the same notice as
+ * a published or replayed one issued at `issued`: issued within
+ * PART_WINDOW_MS of it (parts and copies sent again come that close). Series
+ * that wrap within a year (the Russian Y series) give the same number to
+ * another notice months apart. Without an issue time on either side, all. */
+export function sameNotice(list, issued, at = (x) => x.issued) {
+  if (!Number.isFinite(issued)) return list;
+  return list.filter((x) => { const t = at(x); return !Number.isFinite(t) || Math.abs(t - issued) <= PART_WINDOW_MS; });
 }
 
 /** Where the rows put a notice at `at`, from its entries (those of one
@@ -175,31 +188,41 @@ export function archiveOnlyReasons(item, at, look, history, rules = RULES) {
   const number = baseNumber(item.id);
   if (!number || !kindOf(item.text)) return ['not-notam'];
   const nk = `${item.location}|${number}`;
-  const own = listState(look.entries.get(keyOf(item)) || [], at);
+  // Only the entries and rows of this notice (issued near it), not those of
+  // another notice the number was given to before or after.
+  const mine = (list) => sameNotice(list || [], item.issued);
+  const own = listState(mine(look.entries.get(keyOf(item))), at);
   // On the list in the rows, yet not in the replay: cannot happen (a fault).
   if (own === 'active') return ['unexplained'];
   // Under the same number with another id (parts numbered otherwise).
-  const parts = own ? null : listState(look.byNumber.get(nk) || [], at);
-  const rowsHere = look.rowsBy.get(nk) || [];
+  const parts = own ? null : listState(mine(look.byNumber.get(nk)), at);
+  const rowsAll = look.rowsBy.get(nk) || [];
+  const rowsHere = sameNotice(rowsAll, item.issued, (r) => r.issued);
   const reasons = [];
+  // Time: where the rows put it at P, or why the rows cannot have it.
   if (own) reasons.push(own);
   else if (parts && parts !== 'active') reasons.push(parts);
   if (!own && !parts && !rowsHere.length && Number.isFinite(item.issued)) {
     if (item.issued < history.first) reasons.push('before-history');
     if (gapIn(history, item.issued, item.issued)) reasons.push('missing-day');
   }
-  if (parts === 'active') reasons.push('multipart');
+  // Form: the rows have it under the same number with another id (on the
+  // list at P, or off it for the reason of time above).
+  if (parts) reasons.push('multipart');
   if (!own && !parts && rowsHere.length) {
     // Rows that were not made into an entry: their own skip, or, kept, a
     // target that came after the NOTAMR/NOTAMC naming it (LATE_TARGET_MS).
     const skips = {};
-    for (const row of rowsHere) add(skips, rowFacts(row, rules).skip ?? 'late-target');
+    for (const {row} of rowsHere) add(skips, rowFacts(row, rules).skip ?? 'late-target');
     const [top] = Object.entries(skips).sort((x, y) => y[1] - x[1]);
     reasons.push(`row-skipped:${top[0]}`);
   }
-  if ((look.elsewhere.get(nk) || []).some((t) => t <= at)) reasons.push('other-location');
+  if (sameNotice(look.elsewhere.get(nk) || [], item.issued, (t) => t).some((t) => t <= at)) reasons.push('other-location');
   if (qcode(item.text) === 'QKKKK') reasons.push('qkkkk');
   if (!reasons.length) reasons.push('not-in-rows');
+  // The rows hold the number only for another notice (issued more than
+  // PART_WINDOW_MS away): a hint, never the main reason.
+  if (!own && !parts && !rowsHere.length && rowsAll.length) reasons.push('number-reused');
   return reasons;
 }
 
@@ -209,20 +232,24 @@ export function archiveOnlyReasons(item, at, look, history, rules = RULES) {
  * as the FAA list carries a notice from its issue time (RULES), so a B)
  * still to come is a hint, not a reason. */
 export function replayOnlyReasons(item, at, look, published, history) {
-  const e = (look.entries.get(keyOf(item)) || []).filter((x) => x.issued <= at).at(-1);
+  const e = sameNotice((look.entries.get(keyOf(item)) || []).filter((x) => x.issued <= at), item.issued).at(-1);
   const number = e?.number ?? baseNumber(item.id);
   const issued = Number.isFinite(item.issued) ? item.issued : e?.issued;
+  // The published list has this notice's number at a location (under any id,
+  // issued near it: not another notice the number was given to).
+  const publishedHas = (location) => number && sameNotice(published.numbers.get(`${location}|${number}`) || [], issued, (t) => t).length > 0;
   const reasons = [];
   if (e?.endKind === 'est' && e.end <= at) reasons.push('est-past');
   if (Number.isFinite(issued) && at - issued < RECENT_MS) reasons.push('recent');
   // A day between its issue and P not read (or read at the front): what took
   // it off may be missing.
   if (Number.isFinite(issued) && gapIn(history, issued, at)) reasons.push('missing-day');
-  if ((e && (e.part || e.partCount)) || (number && published.numbers.has(`${item.location}|${number}`))) reasons.push('multipart');
+  // Its number is published here under another id (parts numbered otherwise).
+  if (publishedHas(item.location)) reasons.push('multipart');
   if (e?.kind === 'C' || kindOf(item.text) === 'C') reasons.push('notamc');
   if (!/^[A-Z]/.test(item.id)) reasons.push('letterless');
   if (qcode(item.text) === 'QKKKK') reasons.push('qkkkk');
-  if (number && namedLocations(item.text).some((l) => l !== item.location && published.numbers.has(`${l}|${number}`))) reasons.push('other-location');
+  if (namedLocations(item.text).some((l) => l !== item.location && publishedHas(l))) reasons.push('other-location');
   if (Number.isFinite(item.start) && item.start > at) reasons.push('not-started');
   if (!reasons.length) reasons.push('other');
   return reasons;
@@ -236,9 +263,13 @@ const brief = (item, at) => ({
   location: item.location, id: item.id, issued: iso(item.issued), start: iso(item.start),
   end: item.permanent ? 'PERM' : iso(item.end), at: iso(at),
 });
-/** {location: {series: n}} with the locations and the series in order. */
+const byName = ([x], [y]) => (x < y ? -1 : x > y ? 1 : 0);
+/** {location: {series: {reason: n}}} with the locations, the series and the
+ * reasons in order. */
 const sortSeries = (bySite) => Object.fromEntries(Object.keys(bySite).sort().map((loc) =>
-  [loc, Object.fromEntries(Object.entries(bySite[loc]).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))]));
+  [loc, Object.fromEntries(Object.entries(bySite[loc]).sort(byName).map(([series, reasons]) => [series, Object.fromEntries(Object.entries(reasons).sort(byName))]))]));
+/** Counts a published notice on its side only by location, series and main reason. */
+const addSeries = (bySite, location, id, reason) => add(((bySite[location] ??= {})[seriesOf(id)] ??= {}), reason);
 const example = (bucket, k, value, n) => { const list = (bucket[k] ??= []); if (list.length < n) list.push(value); };
 
 /** Compares the published items with the replayed ones.
@@ -278,23 +309,32 @@ export function compareItems({archive, replay, times, index, rows, history, rule
     report.otherId.count++;
     if (report.otherId.examples.length < examples) report.otherId.examples.push({location: a.location, archive: a.id, replay: r.id});
   }
-  const published = {numbers: new Set()};
-  for (const a of A.map.values()) { const n = baseNumber(a.id); if (n) published.numbers.add(`${a.location}|${n}`); }
+  // The published numbers by location, with their issue times (Map
+  // location|number → [issued]).
+  const published = {numbers: new Map()};
+  for (const a of A.map.values()) {
+    const n = baseNumber(a.id);
+    if (!n) continue;
+    const k = `${a.location}|${n}`;
+    if (!published.numbers.has(k)) published.numbers.set(k, []);
+    published.numbers.get(k).push(Number.isFinite(a.issued) ? a.issued : NaN);
+  }
   // One side only: the main reason counted in `reasons`, the others in `also`.
   const tally = (side, item, at, [why, ...also]) => {
     side.count++; add(side.reasons, why);
     for (const other of also) add(side.also, other);
     example(side.examples, why, {...brief(item, at), also}, examples);
+    return why;
   };
-  // The keys of the published notices on their side only (not in the JSON),
-  // for the series over several points.
+  // The published notices on their side only with their main reason (not in
+  // the JSON), for the series over several points.
   Object.defineProperty(report.onlyArchive, 'keys', {value: [], enumerable: false});
   for (const a of onlyA) {
     if (paired.has(a)) continue;
     const at = times.get(a.location);
-    tally(report.onlyArchive, a, at, archiveOnlyReasons(a, at, look, history, rules));
-    add((report.onlyArchive.series[a.location] ??= {}), seriesOf(a.id));
-    report.onlyArchive.keys.push(keyOf(a));
+    const why = tally(report.onlyArchive, a, at, archiveOnlyReasons(a, at, look, history, rules));
+    addSeries(report.onlyArchive.series, a.location, a.id, why);
+    report.onlyArchive.keys.push({key: keyOf(a), location: a.location, id: a.id, why});
   }
   for (const r of onlyR) {
     if (paired.has(r)) continue;
@@ -447,15 +487,17 @@ export function archivePoints(archiveDir, history, at = []) {
 }
 
 /** Of the base rule set (the first), the published notices on their side
- * only at one point or more, counted once each by location and series
- * ({location: {series: n}}): which series of a location the rows lack. */
+ * only at one point or more, counted once each (with the main reason of the
+ * oldest point it is on its side only at) by location, series and reason
+ * ({location: {series: {reason: n}}}): the series of a location the rows
+ * lack are those under not-in-rows. */
 export function seriesOver(points) {
   const seen = new Set(), bySite = {};
-  for (const p of points) for (const key of p.variants[0]?.onlyArchive.keys ?? []) {
+  const oldest = [...points].sort((x, y) => Date.parse(x.buildAt) - Date.parse(y.buildAt));
+  for (const p of oldest) for (const {key, location, id, why} of p.variants[0]?.onlyArchive.keys ?? []) {
     if (seen.has(key)) continue;
     seen.add(key);
-    const [location, id] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)];
-    add((bySite[location] ??= {}), seriesOf(id));
+    addSeries(bySite, location, id, why);
   }
   return sortSeries(bySite);
 }

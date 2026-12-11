@@ -122,8 +122,8 @@ export function missingDays(state) {
 /** The `replay` member of a point at `at`, without the compiler and collector
  * revisions (added by the recorder). */
 export function replayFacts(state, at) {
-  const firstDay = state.firstDay ?? daysRead(state)[0];
-  const partialUntil = dayMs(firstDay) + PARTIAL_DAYS * DAY;
+  const {firstDay, first} = readSpan(state);
+  const partialUntil = first + PARTIAL_DAYS * DAY;
   return {
     origin: REPLAY_ORIGIN,
     firstDay,
