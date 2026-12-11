@@ -6,8 +6,10 @@
 //
 // Checked on 2026-12-11 from GitHub Actions: no robots.txt (404); each list
 // has 20 rows a page, newest first, at index_N.jhtml (index_N.html for
-// Jiangxi); the lists go back to 2019-2020 (Jiangsu and Jiangxi to 2016 and
-// 2015); articles are static pages with the full text.
+// jx-local); the lists go back to 2019-2020 (js to 2016-04, cj to 2019-01,
+// jx-local to 2015-11); articles are static pages with the full text, the
+// oldest ones too. A page past a list's last answers 200 with the list's
+// count and no rows (index_N.html: 404).
 import {gzipSync, gunzipSync} from 'node:zlib';
 import {chinaFirstPageEntries, parseChinaFirstPageArticle, publicationEvidence} from '../site/lib/nav-china-first-page.ts';
 import {navSources} from '../site/lib/nav-sources.ts';
@@ -35,9 +37,32 @@ export function listSize(html) {
   return count !== null && limit ? {count, limit, pages: Math.max(1, Math.ceil(count / limit))} : null;
 }
 
+/** The opening tag of a row of the site's list template. */
+const LIST_ROW = /<li\b[^>]*\bclass\s*=\s*["'][^"']*\bmain_list_li\b[^"']*["'][^>]*>/gi;
+
 /** The rows of one list page: {url, title, date (Beijing day) or null, raw, attachment}. */
 export function listRows(html, base) {
-  return chinaFirstPageEntries(html, base).map((e) => ({
+  let entries, structure;
+  try {
+    entries = chinaFirstPageEntries(html, base, (st) => { structure = st; });
+  } catch (e) {
+    // The collector's parser finds the list by warning words in its rows
+    // (航警, 航行警告, …); an old page may have none in all 20. When no list
+    // on the page qualifies, the rows of the site's own list template are
+    // marked with such a word, outside their links, and the collector's
+    // parser reads them as it reads any page: the same URLs, titles and
+    // dates. Every row of the template must give an entry.
+    if (structure?.matchingContainers !== 0 || listSize(html) === null) throw e;
+    const marked = String(html).replace(LIST_ROW, (tag) => `${tag}<span>航警</span>`);
+    if (marked === String(html)) throw e;
+    entries = chinaFirstPageEntries(marked, base);
+  }
+  // Every row of the site's list template gives an entry: a parse that took
+  // another list on the page, or part of it, stops the reading.
+  const rowsInTemplate = (String(html).match(LIST_ROW) || []).length;
+  const rowsRead = new Set(entries.map((x) => x.rowIndex)).size;
+  if (rowsInTemplate && rowsRead !== rowsInTemplate) throw new Error(`${rowsInTemplate} rows in the list template, ${rowsRead} read by the parser`);
+  return entries.map((e) => ({
     url: e.url,
     title: e.title,
     date: e.publication?.date || null,
@@ -77,8 +102,8 @@ export const articleMarks = (html) => [...String(html).matchAll(/<meta\b[^>]*>/g
  * One stored row from an article page. `text` is the body as the collector
  * reads it. status: 'read'; 'no-body' (an article page whose body the parser
  * finds empty); 'parse-error' (the parser threw); 'not-article' (no body and
- * none of an article's marks, like a challenge page: the backfill stops on
- * it and never stores it).
+ * none of an article's marks, like a challenge page: stored only while the
+ * bureau's first list page still reads, otherwise the backfill stops).
  */
 export async function articleRow(html, listed, source, now = Date.now()) {
   const entry = {url: listed.url, title: listed.title, position: 0, status: 'pending', publication: listed.raw ? publicationEvidence(listed.raw, 'list-row') : null};

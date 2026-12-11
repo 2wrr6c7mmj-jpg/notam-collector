@@ -18,16 +18,16 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund --no-package-lock
-      - run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs tools/cn-navwarn-probe-old.mjs probe-result.json probe-fixtures | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs tools/cn-navwarn-probe-lists.mjs probe-result.json probe-fixtures | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Commit the result to this probe branch
         if: ${{ !cancelled() }}
         run: |
           set -e
           stamp=$(date -u +%Y%m%dT%H%M%SZ)
-          mkdir -p probe/cn-old-$stamp
-          [ -f probe-result.json ] && mv probe-result.json probe/cn-old-$stamp/result.json
-          [ -d probe-fixtures ] && mv probe-fixtures probe/cn-old-$stamp/fixtures
+          mkdir -p probe/cn-lists-$stamp
+          [ -f probe-result.json ] && mv probe-result.json probe/cn-lists-$stamp/result.json
+          [ -d probe-fixtures ] && mv probe-fixtures probe/cn-lists-$stamp/fixtures
           git config user.name "notam-collector"
           git config user.email "notam-collector@users.noreply.github.com"
-          git add probe && git commit -q -m "[result] China MSA old articles probe"
+          git add probe && git commit -q -m "[result] China MSA list pages probe"
           git push -q origin HEAD:probe/cn-navwarn-backfill
