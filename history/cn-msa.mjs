@@ -48,12 +48,26 @@ export function listRows(html, base) {
 /** A page that says access is restricted, like the live collector's check. */
 export const restricted = (html) => /ACCESS DENIED|<title[^>]*>\s*(?:安全验证|Access Denied|Just a moment)|机器人验证|verify you are human/i.test(String(html));
 
-/** One stored row from an article page. `text` is the body as the collector reads it. */
+/** The page carries the marks of an MSA article (its ArticleTitle or PubDate meta). */
+export const articleMarks = (html) => [...String(html).matchAll(/<meta\b[^>]*>/gi)].some((m) => /\bname\s*=\s*["']?(?:ArticleTitle|PubDate)\b/i.test(m[0]));
+
+/**
+ * One stored row from an article page. `text` is the body as the collector
+ * reads it. status: 'read'; 'no-body' (an article page whose body the parser
+ * finds empty); 'parse-error' (the parser threw); 'not-article' (no body and
+ * none of an article's marks, like a challenge page: the backfill stops on
+ * it and never stores it).
+ */
 export async function articleRow(html, listed, source, now = Date.now()) {
   const entry = {url: listed.url, title: listed.title, position: 0, status: 'pending', publication: listed.raw ? publicationEvidence(listed.raw, 'list-row') : null};
-  const n = await parseChinaFirstPageArticle(html, entry, source, now);
   const base = {bureau: source.id, url: listed.url, listTitle: listed.title, listDate: listed.raw};
-  if (!n) return {...base, status: 'no-body'};
+  let n;
+  try {
+    n = await parseChinaFirstPageArticle(html, entry, source, now);
+  } catch (e) {
+    return {...base, status: 'parse-error', error: String(e?.message || e).slice(0, 300)};
+  }
+  if (!n) return {...base, status: articleMarks(html) ? 'no-body' : 'not-article'};
   const c = n.chinaFirstPage;
   return {
     ...base,
@@ -66,9 +80,6 @@ export async function articleRow(html, listed, source, now = Date.now()) {
     text: c.originals[0].text,
   };
 }
-
-/** The Beijing day a row belongs to: the article's publication, else the list's. */
-export const rowDay = (row) => row.publication?.date || (row.listDate ? row.listDate.slice(0, 10) : null);
 
 export const dayPath = (day) => `v1/china-msa/${day.slice(0, 4)}/${day.slice(5, 7)}/${day.slice(8, 10)}.ndjson.gz`;
 export const packDay = (rows) => gzipSync(Buffer.from(rows.map((r) => JSON.stringify(r) + '\n').join(''), 'utf8'), {level: 9});

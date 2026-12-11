@@ -7,7 +7,8 @@
 // bureau's list has been read past it (to a row of an earlier day), so the
 // day file holds every warning the lists date on that day. Rows that move
 // down the lists while they are read (new warnings are added on top) come
-// again on a later page; they are dropped by URL. A row dated after a day
+// again on a later page; they are dropped by URL (the URLs of each list's
+// last page read, and of the days written lately). A row dated after a day
 // already written, and not seen before, goes into the day being written,
 // marked `late`.
 //
@@ -20,11 +21,12 @@ import {pathToFileURL} from 'node:url';
 import {robotsAllows} from './xnotam.mjs';
 import {BASE, USER_AGENT, bureaus, pageUrl, listSize, listRows, restricted, articleRow, dayPath, packDay, addDays} from './cn-msa.mjs';
 
-export const GAP_MS = 2500;
+/** The live collector reads the same site from the same kind of address: go slowly. */
+export const GAP_MS = 5000;
 export const RETRY_WAITS_MS = [30000, 120000];
 /** Two years back from the start of the backfill (2026-12-11), from the first of the month. */
 export const FROM_DAY = '2024-12-01';
-/** The archive of published snapshots starts on 2026-12-02; one day of overlap. */
+/** The archive of published snapshots starts on 2026-12-02; two days of overlap. */
 export const END_DAY = '2026-12-03';
 export const STATE_PATH = 'v1/state.json';
 /** URLs of written days are kept this many days above the day being read, to drop rows that move down the lists. */
@@ -34,9 +36,9 @@ export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
 
-/** The source said no (401, 403, 429, a redirect of a list, a restriction page): runs wait a day. */
+/** The source said no (401, 403, 429, a restriction page; for an article also a redirect, another 4xx than 404 and 410, or a page that is not an article): runs wait a day. */
 export class Refused extends Error {}
-/** An answer a retry would not change (another 4xx). */
+/** An answer a retry would not change (a 3xx or another 4xx): a list stops the run; an article 404 or 410 is stored as such. */
 export class Final extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
@@ -103,8 +105,8 @@ function newState(end, from, ids) {
   return {
     source: `${BASE} 航行警告 lists of the sea bureaus (rows by the day the list gives, Beijing time)`,
     bureaus: ids, from, end, next: end,
-    lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false}])),
-    pending: [], recent: {}, days: {}, done: false, stopped: null,
+    lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false, seen: []}])),
+    pending: [], recent: {}, skipped: [], days: {}, done: false, stopped: null,
   };
 }
 
@@ -118,6 +120,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   let state = readState(dir) ?? newState(end, from, sources.map((s) => s.id));
   const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false};
   if (state.done) return {...out, state};
+  state.skipped ||= [];
   if (state.bureaus.join(',') !== sources.map((s) => s.id).join(',')) throw new Error('The bureau list changed since the backfill began; see the README before going on.');
   const wait = waitAfterStop(state.stopped);
   const left = state.stopped && !(retry && wait !== Infinity) ? wait - (started - Date.parse(state.stopped.at)) : 0;
@@ -141,7 +144,11 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   const resumed = new Set();
   try {
     const robots = await search.get(`${BASE}/robots.txt`, {missingOk: true});
-    if (robots !== null && !robotsAllows(robots, '/html/cnmsa/hxaq/article/')) throw new Refused('robots.txt now disallows the articles');
+    if (robots !== null) {
+      for (const p of ['/html/cnmsa/hxaq/article/', ...sources.map((s) => new URL(s.url).pathname)]) {
+        if (!robotsAllows(robots, p)) throw new Refused(`robots.txt now disallows ${p}`);
+      }
+    }
     run: while (state.next >= state.from) {
       if (over()) { out.more = true; break; }
       const day = state.next;
@@ -160,17 +167,24 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
             throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
           }
           const pending = new Set(state.pending.map((p) => p.url));
+          const seen = new Set(list.seen || []);
           for (const r of rows) {
-            if (!r.date) throw new Error(`${source.id} page ${n}: a row without a date (${r.title.slice(0, 40)})`);
+            if (!r.date) {
+              // Kept aside, not read: a day file holds the rows of its day.
+              if (!state.skipped.some((x) => x.url === r.url)) state.skipped.push({bureau: source.id, page: n, url: r.url, title: r.title, raw: r.raw});
+              continue;
+            }
             if (r.date < state.from || r.date > state.end) continue;
-            if (pending.has(r.url) || state.recent[r.url]) continue;
+            if (pending.has(r.url) || seen.has(r.url) || state.recent[r.url]) continue;
             state.pending.push({bureau: source.id, ...r});
             pending.add(r.url);
           }
-          const oldest = rows.at(-1).date;
-          if (!list.oldest || oldest < list.oldest) list.oldest = oldest;
+          const dates = rows.map((r) => r.date).filter(Boolean).sort();
+          if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
+          list.seen = rows.map((r) => r.url);
           list.page = n;
-          if (oldest < state.from || (size && n >= size.pages)) list.finished = true;
+          const oldest = dates[0];
+          if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
           writeState(dir, state);
         }
       }
@@ -188,13 +202,19 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
             row = await articleRow(html, p, source, now());
           } catch (e) {
             if (!(e instanceof Final)) throw e;
+            // A page that is gone stays gone; any other 3xx or 4xx may be the
+            // site turning the reader away, which a stored row would hide.
+            if (![404, 410].includes(e.status)) throw new Refused(e.message);
             row = {...base, status: `http-${e.status}`};
           }
+          if (row.status === 'not-article') throw new Refused(`${p.url} answered with a page that is not an article`);
         }
         if (p.date > day) row.late = true;
         row.readAt = new Date(now()).toISOString();
         rows.push(row);
       }
+      // Only a full checkout has the day files; the workflow's stage step is
+      // what keeps the branch append only.
       const file = path.join(dir, dayPath(day));
       if (existsSync(file)) throw new Error(`${dayPath(day)} already exists`);
       mkdirSync(path.dirname(file), {recursive: true});

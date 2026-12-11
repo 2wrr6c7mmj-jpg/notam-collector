@@ -3,7 +3,7 @@ run-name: history-navwarn-${{ github.event_name }}
 # A one-off backfill of the navigational warnings the China MSA sea bureaus
 # published from 2024-12-01 to 2026-12-03 (history/cn-backfill.mjs; README
 # "過去の中国の航行警告"). Each run reads the bureaus' lists and articles,
-# newest day first, for 230 minutes, one request every 2.5 seconds, commits
+# newest day first, for 230 minutes, one request every 5 seconds, commits
 # the day files to the history-navwarn branch (append only), and starts the
 # next run while days remain. After a stop it waits 3 h, doubling to 24 h
 # (24 h after a refusal); a run sleeps up to 90 minutes of that wait, then
