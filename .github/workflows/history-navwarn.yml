@@ -1,7 +1,7 @@
 name: Read past China MSA warnings into the history-navwarn branch
 run-name: history-navwarn-${{ github.event_name }}
-# A one-off backfill of the navigational warnings the China MSA sea bureaus
-# published from 2024-12-01 to 2026-12-03 (history/cn-backfill.mjs; README
+# A one-off backfill of the navigational warnings the China MSA bureaus
+# published up to 2026-12-03, as far back as their lists go (history/cn-backfill.mjs; README
 # "過去の中国の航行警告"). Each run reads the bureaus' lists and articles,
 # newest day first, for 230 minutes, one request every 5 seconds, commits
 # the day files to the history-navwarn branch (append only), and starts the
@@ -77,7 +77,7 @@ jobs:
           cat > README.md <<'EOF'
           Written by the history-navwarn workflow of notam-collector only (history/cn-backfill.mjs).
           v1/china-msa/YYYY/MM/DD.ndjson.gz: the navigational warnings that the "航行警告"
-          lists of the China MSA sea bureaus (www.msa.gov.cn) date on that day (Beijing
+          lists of the China MSA bureaus (www.msa.gov.cn) date on that day (Beijing
           time), one JSON row per warning: the bureau, the article URL, the list's title
           and date, and the article's title, number, publication time and full text as
           the collector's parser reads them. A row whose body was not read says why in

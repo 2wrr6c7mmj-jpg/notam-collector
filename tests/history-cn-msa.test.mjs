@@ -10,9 +10,11 @@ const fixture = (name) => readFileSync(new URL(`./fixtures/cn-msa/${name}`, impo
 const SH = bureaus().find((b) => b.id === 'sh');
 const LN = bureaus().find((b) => b.id === 'ln');
 
-test('the sea bureaus are collector sources, the inland ones left out', () => {
-  assert.equal(bureaus().length, BUREAU_IDS.length);
-  for (const id of ['cj', 'js-local', 'jx-local']) assert.ok(!BUREAU_IDS.includes(id));
+test('every MSA list the collector reads is read, the inland ones too', () => {
+  assert.equal(bureaus().length, 16);
+  for (const id of ['ln', 'sh', 'hn', 'cj', 'js-local', 'jx-local']) assert.ok(BUREAU_IDS.includes(id));
+  const jx = bureaus().find((b) => b.id === 'jx-local');
+  assert.equal(pageUrl(jx.url, 2), jx.url.replace('index.html', 'index_2.html'));
   assert.equal(pageUrl(SH.url, 1), SH.url);
   assert.equal(pageUrl(SH.url, 115), SH.url.replace('index.jhtml', 'index_115.jhtml'));
 });
@@ -483,4 +485,46 @@ test('articles of a day cut short are counted once when the day is read again', 
   assert.equal(again.stopped, null);
   assert.equal(again.state.done, true);
   assert.equal(again.state.unread.window, 'xxxxxxxxxxxxrr');
+});
+
+test('rows removed above, where the rows moved up share the oldest day read, are still read on their day', async () => {
+  for (const removed of [21, 25, 30, 39]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    // Seven rows a day, 20 a page.
+    const shRows = [];
+    for (const d of days('2025-01-01', '2025-01-31')) for (let i = 0; i < 7; i++) shRows.push(row(`k${d.replaceAll('-', '')}x${i}`, d, i));
+    shRows.push(row('old', '2024-12-30', 0));
+    const s = site({[SH.url]: shRows}, {limit: 20});
+    let down = true;
+    const fetcher = async (url, init) => (down && url.endsWith('index_5.jhtml') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-01-31', from: '2025-01-01'};
+    const first = await backfill({...opts, search: quiet(fetcher, clock)});
+    assert.equal(first.state.lists.sh.page, 4);
+    const gone = shRows.splice(0, removed);
+    down = false;
+    let r;
+    for (let i = 0; i < 10 && !(r?.state.done); i++) r = await backfill({...opts, search: quiet(fetcher, clock)});
+    assert.equal(r.state.done, true);
+    const all = days('2025-01-01', '2025-01-31').flatMap((d) => (read(dir, d) || []).map((x) => ({...x, day: d})));
+    const want = shRows.filter((x) => x.id !== 'old').length + gone.filter((g) => all.some((x) => x.url.endsWith(`/${g.id}.html`))).length;
+    assert.equal(all.length, want, `removed ${removed}`);
+    for (const x of shRows.filter((x) => x.id !== 'old')) assert.ok(all.some((y) => y.url.endsWith(`/${x.id}.html`)), `removed ${removed}: ${x.id} missing`);
+    assert.equal(new Set(all.map((x) => x.url)).size, all.length);
+    assert.ok(all.every((x) => !x.late && x.listDate === x.day), `removed ${removed}`);
+  }
+});
+
+test('the backfill ends once every list is read to its end and every row written', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const lists = {[SH.url]: [row('a2', '2024-12-02', 2), row('a1', '2024-11-20', 1)], [LN.url]: [row('b1', '2024-12-01', 11)]};
+  const {fetcher} = site(lists);
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources, end: '2024-12-02', from: '2010-01-01'});
+  assert.equal(r.stopped, null);
+  assert.equal(r.state.done, true);
+  assert.equal(r.more, false);
+  assert.deepEqual(ids(read(dir, '2024-11-20')), ['a1']);
+  assert.equal(r.state.next, '2024-11-19');
+  assert.equal(Object.keys(r.state.days).length, 13);
 });

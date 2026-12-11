@@ -5,17 +5,18 @@
 // live collector would have read from the same article.
 //
 // Checked on 2026-12-11 from GitHub Actions: no robots.txt (404); each list
-// has 20 rows a page, newest first, at index_N.jhtml; the Shanghai list goes
-// back to 2020-11; articles are static pages with the full text.
+// has 20 rows a page, newest first, at index_N.jhtml (index_N.html for
+// Jiangxi); the lists go back to 2019-2020 (Jiangsu and Jiangxi to 2016 and
+// 2015); articles are static pages with the full text.
 import {gzipSync, gunzipSync} from 'node:zlib';
 import {chinaFirstPageEntries, parseChinaFirstPageArticle, publicationEvidence} from '../site/lib/nav-china-first-page.ts';
 import {navSources} from '../site/lib/nav-sources.ts';
 
 export const BASE = 'https://www.msa.gov.cn';
 export const USER_AGENT = 'notam-archive';
-/** The sea bureaus among the lists the collector reads (CHINA_FIRST_PAGE_IDS);
- * the inland ones (Changjiang, Jiangsu and Jiangxi local MSAs) are left out. */
-export const BUREAU_IDS = ['ln', 'tj', 'hb', 'sd', 'lyg', 'js', 'sh', 'zj', 'fj', 'gd', 'sz', 'gx', 'hn'];
+/** Every MSA list the collector reads: the sea bureaus, then the inland ones
+ * (Changjiang, Jiangsu and Jiangxi local MSAs). */
+export const BUREAU_IDS = ['ln', 'tj', 'hb', 'sd', 'lyg', 'js', 'sh', 'zj', 'fj', 'gd', 'sz', 'gx', 'hn', 'cj', 'js-local', 'jx-local'];
 export const bureaus = () => BUREAU_IDS.map((id) => {
   const s = navSources.find((x) => x.id === id);
   if (!s) throw new Error(`No collector source ${id}`);

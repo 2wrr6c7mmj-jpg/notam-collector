@@ -1,7 +1,7 @@
-// Reads the past navigational warnings of the China MSA sea bureaus
+// Reads the past navigational warnings of the China MSA bureaus
 // (history/cn-msa.mjs) into day files on the `history-navwarn` branch, newest
-// day first, from END_DAY back to FROM_DAY (Beijing days, as the lists date
-// them). One request at a time, GAP_MS apart.
+// day first, from END_DAY back as far as the lists go (Beijing days, as the
+// lists date them). One request at a time, GAP_MS apart.
 //
 // The lists are newest first, 20 rows a page. A day is written once every
 // bureau's list has been read past it (to a row of an earlier day), so the
@@ -24,8 +24,8 @@ import {BASE, USER_AGENT, bureaus, pageUrl, listSize, listRows, restricted, arti
 /** The live collector reads the same site from the same kind of address: go slowly. */
 export const GAP_MS = 5000;
 export const RETRY_WAITS_MS = [30000, 120000];
-/** Two years back from the start of the backfill (2026-12-11), from the first of the month. */
-export const FROM_DAY = '2024-12-01';
+/** A floor below the oldest rows of the lists (2015-11 on 2026-12-11): the backfill reads every list to its end. */
+export const FROM_DAY = '2010-01-01';
 /** The archive of published snapshots starts on 2026-12-02; two days of overlap. */
 export const END_DAY = '2026-12-03';
 export const STATE_PATH = 'v1/state.json';
@@ -40,7 +40,7 @@ export const UNREAD_WINDOW = 40;
 export const UNREAD_LIMIT = 20;
 /** The page kept with a row whose body was not read, to read it again later. */
 export const KEEP_HTML = 60000;
-/** Pages a list may go back in one run looking for a row read before. */
+/** Pages a list may go back in a row looking for a row read before. */
 export const MAX_BACK = 10;
 /** After a stop, runs wait 3 h, doubling to 24 h (at least 24 h after a refusal); after MAX_STOPS stops in a row the backfill stays stopped. */
 export const BACKOFF_MS = 3 * 3600000;
@@ -137,7 +137,7 @@ export function safeLocation(url, location) {
 
 function newState(end, from, ids) {
   return {
-    source: `${BASE} 航行警告 lists of the sea bureaus (rows by the day the list gives, Beijing time)`,
+    source: `${BASE} 航行警告 lists of the sea and inland bureaus (rows by the day the list gives, Beijing time)`,
     bureaus: ids, from, end, next: end,
     lists: Object.fromEntries(ids.map((id) => [id, {page: 0, oldest: null, finished: false, seen: []}])),
     pending: [], recent: {}, skipped: [], unread: {window: '', stops: 0}, days: {}, done: false, stopped: null,
@@ -198,6 +198,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     }
     run: while (state.next >= state.from) {
       if (over()) { out.more = true; break; }
+      // Every list read to its end and every row written: nothing older to read.
+      if (sources.every((s) => state.lists[s.id].finished) && !state.pending.length) break;
       const day = state.next;
       // Read every list past this day.
       for (const source of sources) {
@@ -214,7 +216,14 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           }
           fresh[source.id] = now();
           const size = listSize(html);
-          const rows = listRows(html, source.url);
+          let rows;
+          try {
+            rows = listRows(html, source.url);
+          } catch (e) {
+            // Past the end of a list that has grown shorter.
+            if (size && n > size.pages) { list.finished = true; break; }
+            throw e;
+          }
           if (!rows.length) {
             if (size && n > size.pages) { list.finished = true; break; }
             throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
@@ -224,9 +233,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           // up past it, so go back a page before going on. (Rows added on top
           // move rows down instead, which are no older than the oldest read.)
           const known = (r) => list.seen?.includes(r.url) || state.recent[r.url] || state.pending.some((p) => p.url === r.url);
-          if (n === list.page && n > 1 && list.oldest && rows.every((r) => r.date && r.date < list.oldest && !known(r))) {
+          if (n === list.page && n > 1 && list.oldest && rows.every((r) => r.date && r.date <= list.oldest && !known(r))) {
             backs[source.id] = (backs[source.id] || 0) + 1;
-            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages without finding a row read before`);
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
             list.page = n - 1;
             delete fresh[source.id];
             writeState(dir, state);
@@ -249,6 +258,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
           list.seen = [...new Set([...rows.map((r) => r.url), ...(list.seen || [])])].slice(0, SEEN_URLS);
           list.page = n;
+          backs[source.id] = 0;
           const oldest = dates[0];
           if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
           writeState(dir, state);
@@ -311,7 +321,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       writeState(dir, state);
       out.days++; out.rows += rows.length;
     }
-    if (state.next < state.from) { state.done = true; out.more = false; }
+    if (state.next < state.from || (sources.every((s) => state.lists[s.id].finished) && !state.pending.length)) { state.done = true; out.more = false; }
   } catch (e) {
     const refused = e instanceof Refused, unread = e instanceof Unread;
     const retryNow = !refused && !unread && out.days > 0;
