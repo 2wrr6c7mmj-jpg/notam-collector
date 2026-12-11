@@ -86,14 +86,21 @@ export function assertDone(state) {
   return state;
 }
 
+/** The span the rows are read for (ms): 00:00 of the first day (firstDay, or
+ * the first day read) and 00:00 after the last day read. Whether the branch
+ * is read to its end is not checked (replayRange does). */
+export function readSpan(state) {
+  const days = daysRead(state);
+  const firstDay = state.firstDay ?? days[0];
+  return {firstDay, first: dayMs(firstDay), afterRead: dayMs(days.at(-1)) + DAY};
+}
+
 /** {from, until} of the replay (ms): from the first day read to the earlier of
  * 00:00 after the last day read and the archive's first point. Throws unless
  * the history branch is read to its end. */
 export function replayRange(state, archiveFirstBuildAt) {
   assertDone(state);
-  const days = daysRead(state);
-  const first = dayMs(state.firstDay ?? days[0]);
-  const afterRead = dayMs(days.at(-1)) + DAY;
+  const {first, afterRead} = readSpan(state);
   const archive = Date.parse(archiveFirstBuildAt);
   if (!Number.isFinite(archive)) throw new Error('The archive has no firstBuildAt');
   return {from: first, until: Math.min(afterRead, archive), afterRead, archive};
@@ -115,8 +122,8 @@ export function missingDays(state) {
 /** The `replay` member of a point at `at`, without the compiler and collector
  * revisions (added by the recorder). */
 export function replayFacts(state, at) {
-  const firstDay = state.firstDay ?? daysRead(state)[0];
-  const partialUntil = dayMs(firstDay) + PARTIAL_DAYS * DAY;
+  const {firstDay, first} = readSpan(state);
+  const partialUntil = first + PARTIAL_DAYS * DAY;
   return {
     origin: REPLAY_ORIGIN,
     firstDay,
