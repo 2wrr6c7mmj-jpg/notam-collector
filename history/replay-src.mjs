@@ -182,9 +182,11 @@ const order = (a, b) => a.issued - b.issued || bySeq(a, b);
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 const sameText = (a, b) => flat(a) === flat(b);
 
-/** The parts of one multipart NOTAM are sent minutes apart (52 of 207 had
- * different issue minutes, at most 190 minutes apart); so may the messages of
- * one NOTAM marked END PART. Unmarked pieces join only in the same minute. */
+/** The parts of one multipart NOTAM can be sent minutes apart (62 of 283 had
+ * different issue minutes, at most 20 minutes apart); all the parts sent again
+ * came up to 190 minutes later (Y0017/24 at UHHH), one copy of each part kept.
+ * The messages of one NOTAM marked END PART get the same window. Unmarked
+ * pieces are only compared in the same minute. */
 export const PART_WINDOW_MS = 6 * HOUR;
 
 /** Of two pieces that fill the same place (same part and END PART number, or
