@@ -26,13 +26,16 @@ function remote(branches) {
   const base = tmp(), bare = path.join(base, 'owner', 'repo.git');
   mkdirSync(path.dirname(bare), {recursive: true});
   git(base, 'init', '-q', '--bare', bare);
-  for (const [branch, files] of Object.entries(branches)) {
-    const work = tmp();
-    git(work, 'init', '-q', '-b', 'x');
-    for (const [file, content] of Object.entries(files)) { mkdirSync(path.dirname(path.join(work, file)), {recursive: true}); writeFileSync(path.join(work, file), content); }
-    git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', branch); git(work, 'push', '-q', bare, `HEAD:refs/heads/${branch}`);
-  }
+  for (const [branch, files] of Object.entries(branches)) pushBranch(bare, branch, files);
   return {base, bare};
+}
+/** Push a branch holding the given files to a bare repository; returns its commit. */
+function pushBranch(bare, branch, files) {
+  const work = tmp();
+  git(work, 'init', '-q', '-b', 'x');
+  for (const [file, content] of Object.entries(files)) { mkdirSync(path.dirname(path.join(work, file)), {recursive: true}); writeFileSync(path.join(work, file), content); }
+  git(work, 'add', '-A'); git(work, 'commit', '-q', '-m', branch); git(work, 'push', '-q', bare, `HEAD:refs/heads/${branch}`);
+  return git(work, 'rev-parse', 'HEAD').trim();
 }
 function runStep(script, {base, cwd, extraEnv = {}}) {
   const temp = tmp(), envFile = path.join(temp, 'env'), summary = path.join(temp, 'summary');
@@ -254,54 +257,121 @@ test('the source items job: the chunks are planned from the history state and th
   const out = outputs(output);
   assert.equal(out.until, '2024-06-02T11:14:34.483Z');
   assert.deepEqual(JSON.parse(out.chunks).map(c => [c.from, c.to, c.points]), [['2024-05-30', '2024-06-01', 24], ['2024-06-01', '2024-06-03', 18]]);
+  // The chunks written (as the matrix would) are sealed against the plan and the history commit read.
+  const {emit} = await import('../history/replay-emit.mjs');
+  const {buildIndex} = await import('../history/replay-src.mjs');
+  const {rows} = await replayWorld();
+  const index = buildIndex(rows), merged = path.join(temp, 'replay-src');
+  for (const c of JSON.parse(out.chunks))
+    emit({index, from: Date.parse(`${c.from}T00:00:00Z`), until: Math.min(Date.parse(`${c.to}T00:00:00Z`), Date.parse(out.until)), out: merged, extra: {collector: 'a'.repeat(40), history: out.history}});
+  const seal = runStep(stepScript('history-replay-src.yml', 'Check the chunks and write replay-src.json'), {base, cwd: ROOT, extraEnv: {RUNNER_TEMP: temp, HISTORY: out.history, CHUNKS: out.chunks, EVERY: '2'}});
+  assert.equal(seal.status, 0, seal.stdout + seal.stderr);
+  assert.equal(JSON.parse(readFileSync(path.join(merged, 'replay-src.json'), 'utf8')).history, out.history);
+  // A chunk missing: the seal stops.
+  const partial = path.join(tmp(), 'replay-src');
+  const first = JSON.parse(out.chunks)[0];
+  emit({index, from: Date.parse(`${first.from}T00:00:00Z`), until: Date.parse(`${first.to}T00:00:00Z`), out: partial, extra: {collector: 'a'.repeat(40), history: out.history}});
+  const short = runStep(stepScript('history-replay-src.yml', 'Check the chunks and write replay-src.json'), {base, cwd: ROOT, extraEnv: {RUNNER_TEMP: path.dirname(partial), HISTORY: out.history, CHUNKS: out.chunks, EVERY: '2'}});
+  assert.notEqual(short.status, 0);
+  assert.match(short.stdout, /::error::The source items cannot be sealed/);
+  // A chunk size that plans nothing: the plan stops (0 or more than 256 chunks too: history-replay-record.test.mjs).
+  const many = runStep(stepScript('history-replay-src.yml', 'Plan the chunks'), {base, cwd: ROOT, extraEnv: {RUNNER_TEMP: temp, GITHUB_OUTPUT: path.join(temp, 'o2'), EVERY: '2', CHUNK_DAYS: '0'}});
+  assert.notEqual(many.status, 0);
   // Without the archive branch the run stops.
   const none = remote({history: filesOf(w.history)});
   assert.notEqual(runStep(stepScript('history-replay-src.yml', 'Read the history state and the archive\'s first point'), {base: none.base, cwd: ROOT, extraEnv: {RUNNER_TEMP: tmp(), GITHUB_OUTPUT: output}}).status, 0);
+  // While the history branch is being read: the plan stops.
+  const reading = {...filesOf(w.history), 'v1/state.json': JSON.stringify({...w.state, done: false})};
+  const r2 = remote({history: reading, archive: {'v1/latest.json': JSON.stringify({firstBuildAt: '2024-06-02T11:14:34.483Z'})}});
+  const temp2 = tmp(), output2 = path.join(temp2, 'output');
+  writeFileSync(output2, '');
+  assert.equal(runStep(stepScript('history-replay-src.yml', 'Read the history state and the archive\'s first point'), {base: r2.base, cwd: ROOT, extraEnv: {RUNNER_TEMP: temp2, GITHUB_OUTPUT: output2}}).status, 0);
+  const stopped = runStep(stepScript('history-replay-src.yml', 'Plan the chunks'), {base: r2.base, cwd: ROOT, extraEnv: {RUNNER_TEMP: temp2, GITHUB_OUTPUT: output2, EVERY: '2', CHUNK_DAYS: '2'}});
+  assert.notEqual(stopped.status, 0);
+  assert.match(stopped.stdout, /::error::The history branch is not read to its end yet/);
+  assert.doesNotMatch(readFileSync(output2, 'utf8'), /chunks=/);
   const yml = readFileSync(path.join(ROOT, '.github/workflows/history-replay-src.yml'), 'utf8');
   assert.match(yml, /group: notam-history-replay-src\n/);
   assert.match(yml, /fail-fast: true/);
+  assert.match(yml, /max-parallel: 4\n/);
+  assert.match(yml, /options: \['2'\]\n/);
+  assert.doesNotMatch(yml, /約8分|about 8 minutes/);
+  assert.match(yml, /seal:\n\s+needs: \[plan, emit\]/);
   assert.doesNotMatch(yml, /contents: write|git push/, 'nothing is pushed');
+  for (const file of ['history-replay-src.yml', 'history-view.yml'])
+    for (const line of readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').split('\n').filter(l => /npm install/.test(l)))
+      assert.match(line, /--ignore-scripts/, `${file}: ${line.trim()}`);
 });
 
-test('the history-view job: nothing without history-compiled, then the first run starts the branch and later runs only add', async () => {
-  const {world, compile, tmp: wtmp} = await replayWorld();
+/** The remote of the history-view job: history, archive, and history-compiled sealed from the history commit there. */
+async function viewRemote(w, compiled = w.compiled) {
+  const {writeSource} = await replayWorld();
+  const r = remote({history: filesOf(w.history), archive: {'v1/latest.json': JSON.stringify({firstBuildAt: '2024-06-02T11:14:34.483Z'})}, 'claude/history-view': {'v1/latest.json': '{}'}});
+  const history = git(r.bare, 'rev-parse', 'refs/heads/history').trim();
+  writeSource(compiled, {history});
+  pushBranch(r.bare, 'history-compiled', filesOf(compiled));
+  return {...r, history};
+}
+const VIEW_STEPS = {
+  inputs: 'Check out the branches read',
+  checkout: 'Check out the history-view branch',
+  left: 'Count the points left',
+  take: 'Check out history-compiled and the history rows',
+  record: 'Record past points',
+  stage: 'Stage, and stop unless every other change is a new file',
+  commit: 'Commit and push (append only)',
+  fail: 'Fail the run where the recording stopped',
+};
+/** The steps of one history-view run up to the recording; returns what they gave. */
+function viewRun(base) {
+  const temp = tmp(), output = path.join(temp, 'output');
+  writeFileSync(output, '');
+  const run = (name, env = {}) => runStep(stepScript('history-view.yml', VIEW_STEPS[name]), {base, cwd: ROOT, extraEnv: {RUNNER_TEMP: temp, GITHUB_OUTPUT: output, ...env}});
+  const a = run('inputs');
+  assert.equal(a.status, 0, a.stderr);
+  if (outputs(output).ready !== 'true') return {temp, output, run, ready: false};
+  const b = run('checkout');
+  assert.equal(b.status, 0, b.stderr);
+  const view = b.env.VIEW_DIR;
+  const c = run('left', {VIEW_DIR: view});
+  assert.equal(c.status, 0, c.stdout + c.stderr);
+  const go = outputs(output).go === 'true';
+  if (go) {
+    const d = run('take');
+    assert.equal(d.status, 0, d.stderr);
+  }
+  return {temp, output, run, ready: true, view, go, left: c};
+}
+
+test('the history-view job: nothing without history-compiled, then the first run starts the branch, later runs only add, and nothing is taken once all is recorded', async () => {
+  const {world} = await replayWorld();
   const {recordPoints} = await import('../history/replay-record.mjs');
+  const {commitOf} = await import('../history/replay-emit.mjs');
   const {latest, rebuild} = await import('../archive/store.mjs');
   const w = world();
-  const branches = {history: filesOf(w.history), archive: {'v1/latest.json': JSON.stringify({firstBuildAt: '2024-06-02T11:14:34.483Z'})}};
-  const inputs = stepScript('history-view.yml', 'Check out the branches read');
-  const checkout = stepScript('history-view.yml', 'Check out the history-view branch');
-  const stage = stepScript('history-view.yml', 'Stage, and stop unless every other change is a new file');
-  const commit = stepScript('history-view.yml', 'Commit and push (append only)');
-  const run = (script, base, env) => runStep(script, {base, cwd: ROOT, extraEnv: env});
   // No history-compiled yet: the run does nothing.
-  let r = remote(branches);
-  let temp = tmp(), output = path.join(temp, 'output');
-  writeFileSync(output, '');
-  let step = run(inputs, r.base, {RUNNER_TEMP: temp, GITHUB_OUTPUT: output});
-  assert.equal(step.status, 0, step.stderr);
-  assert.equal(outputs(output).ready, 'false');
-  assert.match(step.stdout, /::notice::No history-compiled branch yet/);
+  let r = remote({history: filesOf(w.history), archive: {'v1/latest.json': JSON.stringify({firstBuildAt: '2024-06-02T11:14:34.483Z'})}});
+  let one = viewRun(r.base);
+  assert.equal(one.ready, false);
+  assert.equal(outputs(one.output).ready, 'false');
   // With it: the branches are checked out, and the first run starts history-view.
-  r = remote({...branches, 'history-compiled': filesOf(w.compiled), 'claude/history-view': {'v1/latest.json': '{}'}});
+  r = await viewRemote(w);
   const pass = (to) => {
-    const temp = tmp(), output = path.join(temp, 'output');
-    writeFileSync(output, '');
-    const a = run(inputs, r.base, {RUNNER_TEMP: temp, GITHUB_OUTPUT: output});
-    assert.equal(a.status, 0, a.stderr);
-    assert.equal(outputs(output).ready, 'true');
-    const b = run(checkout, r.base, {RUNNER_TEMP: temp});
-    assert.equal(b.status, 0, b.stderr);
-    const view = b.env.VIEW_DIR;
-    const out = recordPoints({view, index: w.index, state: JSON.parse(readFileSync(path.join(temp, 'history', 'v1', 'state.json'), 'utf8')),
-      archiveFirstBuildAt: JSON.parse(readFileSync(path.join(temp, 'archive', 'v1', 'latest.json'), 'utf8')).firstBuildAt,
-      compiledDir: path.join(temp, 'compiled'), collector: 'a'.repeat(40), to});
-    const c = run(stage, r.base, {VIEW_DIR: view});
+    const run = viewRun(r.base);
+    assert.ok(run.ready && run.go);
+    assert.ok(existsSync(path.join(run.temp, 'compiled', 'v1', 'replay-src.json')));
+    assert.ok(existsSync(path.join(run.temp, 'history', 'v1', 'aviation')), 'the rows are checked out');
+    const historyCommit = commitOf(path.join(run.temp, 'history'));
+    assert.equal(historyCommit, r.history);
+    const out = recordPoints({view: run.view, index: w.index, state: JSON.parse(readFileSync(path.join(run.temp, 'history', 'v1', 'state.json'), 'utf8')),
+      archiveFirstBuildAt: JSON.parse(readFileSync(path.join(run.temp, 'archive', 'v1', 'latest.json'), 'utf8')).firstBuildAt,
+      compiledDir: path.join(run.temp, 'compiled'), collector: 'a'.repeat(40), historyCommit, to});
+    const c = run.run('stage', {VIEW_DIR: run.view});
     assert.equal(c.status, 0, c.stdout + c.stderr);
     assert.match(c.stdout, /The indexes only gained rows/);
-    const d = run(commit, r.base, {VIEW_DIR: view, LAST: out.last});
+    const d = run.run('commit', {VIEW_DIR: run.view, LAST: out.last});
     assert.equal(d.status, 0, d.stderr);
-    return {view, out, temp};
+    return {view: run.view, out, temp: run.temp};
   };
   const first = pass(Date.parse('2024-05-31T00:00:00Z'));
   assert.equal(first.out.recorded, 12);
@@ -312,24 +382,95 @@ test('the history-view job: nothing without history-compiled, then the first run
   assert.equal(second.out.left, 0);
   assert.equal(git(r.bare, 'rev-list', '--count', 'refs/heads/history-view').trim(), '2', 'no force push: history grows');
   // Every point rebuilds from a whole clone of the branch.
-  const whole = wtmp('view-whole-');
+  const whole = tmp();
   git(whole, 'clone', '-q', '--branch', 'history-view', r.bare, 'v');
   const dir = path.join(whole, 'v');
   assert.equal(latest(dir).buildAt, '2024-06-02T11:00:00.000Z');
   assert.equal(latest(dir).firstBuildAt, '2024-05-30T01:00:00.000Z');
   for (const f of readdirSync(path.join(dir, 'v1', 'index'), {recursive: true}).filter(f => f.endsWith('.json')))
     for (const p of JSON.parse(readFileSync(path.join(dir, 'v1', 'index', f), 'utf8')).points) rebuild(dir, p.point);
+  // All recorded: the run ends before taking history-compiled and the rows.
+  const done = viewRun(r.base);
+  assert.equal(done.go, false);
+  assert.match(done.left.stdout, /::notice::Every past point is recorded/);
+  assert.ok(!existsSync(path.join(done.temp, 'compiled')), 'history-compiled is not taken');
+  assert.ok(!existsSync(path.join(done.temp, 'history', 'v1', 'aviation')), 'the rows are not taken');
   // A run that would change a written point is refused.
-  const temp3 = tmp();
-  run(inputs, r.base, {RUNNER_TEMP: temp3, GITHUB_OUTPUT: path.join(temp3, 'o')});
-  const third = run(checkout, r.base, {RUNNER_TEMP: temp3});
-  const pointFiles = readdirSync(path.join(third.env.VIEW_DIR, 'v1', 'points'), {recursive: true}).filter(f => f.endsWith('.json'));
+  const pointFiles = readdirSync(path.join(done.view, 'v1', 'points'), {recursive: true}).filter(f => f.endsWith('.json'));
   assert.ok(pointFiles.length <= 2, 'only the newest point and its full point are checked out');
-  const top = JSON.parse(readFileSync(path.join(third.env.VIEW_DIR, 'v1', 'latest.json'), 'utf8')).point;
-  writeFileSync(path.join(third.env.VIEW_DIR, 'v1', top), '{}');
-  const refused = run(stage, r.base, {VIEW_DIR: third.env.VIEW_DIR});
+  const top = JSON.parse(readFileSync(path.join(done.view, 'v1', 'latest.json'), 'utf8')).point;
+  writeFileSync(path.join(done.view, 'v1', top), '{}');
+  const refused = done.run('stage', {VIEW_DIR: done.view});
   assert.notEqual(refused.status, 0);
   assert.match(refused.stdout, /may only gain files/);
+  // While the history branch is being read: the run stops before taking anything.
+  const reading = remote({history: {...filesOf(w.history), 'v1/state.json': JSON.stringify({...w.state, done: false})}, archive: {'v1/latest.json': JSON.stringify({firstBuildAt: '2024-06-02T11:14:34.483Z'})}, 'history-compiled': filesOf(w.compiled)});
+  const temp = tmp(), output = path.join(temp, 'output');
+  writeFileSync(output, '');
+  const step = name => runStep(stepScript('history-view.yml', VIEW_STEPS[name]), {base: reading.base, cwd: ROOT, extraEnv: {RUNNER_TEMP: temp, GITHUB_OUTPUT: output, VIEW_DIR: path.join(temp, 'view')}});
+  assert.equal(step('inputs').status, 0);
+  assert.equal(step('checkout').status, 0);
+  const notRead = step('left');
+  assert.notEqual(notRead.status, 0);
+  assert.match(notRead.stdout, /::error::The history branch is not read to its end yet/);
+});
+
+test('the history-view job: a stop pushes the points recorded before it, fails the run and starts no next run', async () => {
+  const {world, compile, tmp: wtmp} = await replayWorld();
+  const {latest} = await import('../archive/store.mjs');
+  const {gunzipSync, gzipSync} = await import('node:zlib');
+  const {createHash} = await import('node:crypto');
+  const w = world();
+  // history-compiled lacking one item of a later day.
+  const lacking = wtmp('wb-lacking-');
+  compile(w.src, lacking);
+  const m = JSON.parse(readFileSync(path.join(lacking, 'v1', 'manifest.json'), 'utf8'));
+  const row = m.outputs.findLast(o => o.lines > 0);
+  const file = path.join(lacking, 'v1', row.path);
+  const kept = gunzipSync(readFileSync(file)).toString().split('\n').filter(Boolean).slice(1).map(l => l + '\n').join('');
+  writeFileSync(file, gzipSync(kept));
+  const hash = d => createHash('sha256').update(d).digest('hex');
+  Object.assign(row, {sha256: hash(readFileSync(file)), ndjsonSha256: hash(kept), lines: row.lines - 1});
+  m.items--;
+  writeFileSync(path.join(lacking, 'v1', 'manifest.json'), JSON.stringify(m));
+  const r = await viewRemote(w, lacking);
+  const run = viewRun(r.base);
+  assert.ok(run.go);
+  const rec = run.run('record', {VIEW_DIR: run.view, GITHUB_SHA: 'a'.repeat(40)});
+  assert.equal(rec.status, 0, rec.stdout + rec.stderr);
+  assert.match(rec.stdout, /^::error::2024-06-0\dT\d\d:00:00\.000Z: 1 source items are not in history-compiled%0A/m);
+  const out = outputs(run.output);
+  assert.equal(out.stopped, 'true');
+  assert.equal(out.more, 'false');
+  assert.ok(Number(out.recorded) > 0);
+  // The points before the stop are checked and pushed.
+  const c = run.run('stage', {VIEW_DIR: run.view});
+  assert.equal(c.status, 0, c.stdout + c.stderr);
+  const d = run.run('commit', {VIEW_DIR: run.view, LAST: out.last});
+  assert.equal(d.status, 0, d.stderr);
+  const pushed = tmp();
+  git(pushed, 'clone', '-q', '--branch', 'history-view', r.bare, 'v');
+  assert.equal(latest(path.join(pushed, 'v')).buildAt, out.last);
+  // Then the run fails, and no next run is started.
+  const fail = run.run('fail', {REASON: out.reason, LAST: out.last});
+  assert.equal(fail.status, 1);
+  assert.match(fail.stdout, new RegExp(`^::error::Recording stopped \\(.*not in history-compiled\\)\\. Points up to ${out.last.replaceAll('.', '\\.')} are on history-view; no next run\\. Set NOTAM_HISTORY_VIEW to off`, 'm'));
+  const yml = readFileSync(path.join(ROOT, '.github/workflows/history-view.yml'), 'utf8');
+  assert.match(yml, /- name: Fail the run where the recording stopped\n\s+if: steps\.record\.outputs\.stopped == 'true'\n/);
+  assert.ok(yml.indexOf('- name: Fail the run where the recording stopped') > yml.indexOf('- name: Commit and push (append only)'), 'after the push');
+  // Refused before anything (the history checkout at another commit): exit 1, nothing to push.
+  const moved = await viewRemote(w);
+  const work = tmp();
+  git(work, 'clone', '-q', '--branch', 'history', moved.bare, 'h');
+  writeFileSync(path.join(work, 'h', 'note'), 'x');
+  git(path.join(work, 'h'), 'add', '-A');
+  git(path.join(work, 'h'), 'commit', '-qm', 'another');
+  git(path.join(work, 'h'), 'push', '-q', 'origin', 'history');
+  const run2 = viewRun(moved.base);
+  const rec2 = run2.run('record', {VIEW_DIR: run2.view, GITHUB_SHA: 'a'.repeat(40)});
+  assert.equal(rec2.status, 1);
+  assert.match(rec2.stdout, /::error::history-compiled was made from history [a-f0-9]{40}, this checkout is at [a-f0-9]{40}/);
+  assert.equal(outputs(run2.output).recorded, undefined);
 });
 
 test('the history-view job hands over while points are left, can be stopped, and has its own concurrency group', () => {
@@ -337,7 +478,8 @@ test('the history-view job hands over while points are left, can be stopped, and
   const timeout = Number(yml.match(/timeout-minutes: (\d+)/)[1]), minutes = Number(yml.match(/--minutes (\d+)/)[1]);
   assert.ok(timeout >= minutes + 20 && timeout <= 360, `${timeout} vs ${minutes}`);
   assert.match(yml, /if: github\.ref == 'refs\/heads\/main' && vars\.NOTAM_HISTORY_VIEW != 'off'/);
-  assert.match(yml, /- name: Start the next run\n(?:\s+#.*\n)*\s+if: \$\{\{ success\(\) && steps\.record\.outputs\.more == 'true' && vars\.NOTAM_HISTORY_VIEW != 'off' \}\}/);
+  assert.match(yml, /- name: Start the next run\n(?:\s+#.*\n)*\s+if: \$\{\{ success\(\) && steps\.record\.outputs\.more == 'true' && steps\.record\.outputs\.stopped != 'true' && vars\.NOTAM_HISTORY_VIEW != 'off' \}\}/);
+  assert.match(yml, /- name: Check out history-compiled and the history rows\n\s+if: steps\.left\.outputs\.go == 'true'\n/);
   assert.match(yml, /workflows\/history-view\.yml\/dispatches/);
   assert.match(yml, /- name: Commit and push \(append only\)\n\s+if: steps\.stage\.outcome == 'success'\n/);
   assert.match(yml, /group: notam-history-view\n\s+cancel-in-progress: false/);

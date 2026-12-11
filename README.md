@@ -180,45 +180,76 @@ node --no-warnings --experimental-transform-types --import ./runtime/register.mj
 
 | 段 | どこで | すること |
 | --- | --- | --- |
-| 1 出す | 公開の Actions（`history-replay-src.yml`、手で起動） | 各時点 P で `replayAt` を動かし、源の項目を `srcHash` で初めて見たときだけ、P の日（UTC）のファイルに書く（`history/replay-emit.mjs`）。時点を 30 日ずつの組に分け、1 組 1 ジョブ（同時に 10 本まで）。どのジョブも計画のときの `history` の同じコミットを読む。結果は artifact `replay-src`（`YYYY/MM/DD.ndjson` と組ごとの `emit-<日>.json`、7 日で消える）。push はしない |
-| 2 組み立てる | 手元（非公開のクローン） | `tools/history-compile.mjs` で組み立て、`history-compiled` ブランチ（`v1/items/YYYY/MM/DD.ndjson.gz` と `v1/manifest.json`）に手元から push する。push の前に `history/compiled.mjs` で確かめる |
+| 1 出す | 公開の Actions（`history-replay-src.yml`、手で起動） | 各時点 P で `replayAt` を動かし、源の項目を `srcHash` で初めて見たときだけ、P の日（UTC）のファイルに書く（`history/replay-emit.mjs`）。時点を 30 日ずつの組に分け、1 組 1 ジョブ（同時に 4 本まで）。どのジョブも計画のときの `history` の同じコミットを読む。最後に、全部の組がそろい同じコミットから書かれたことを確かめ、`replay-src.json`（`history` のコミット、2 時間ごと、各ファイルの sha256 と行数）を足す（`history/replay-seal.mjs`）。結果は artifact `replay-src`（`YYYY/MM/DD.ndjson`、組ごとの `emit-<日>.json`、`replay-src.json`。7 日で消える）。push はしない |
+| 2 組み立てる | 手元（非公開のクローン） | `tools/history-compile.mjs` で組み立て、その出力と `replay-src.json` を `history-compiled` ブランチ（`v1/items/YYYY/MM/DD.ndjson.gz`、`v1/manifest.json`、`v1/replay-src.json`）に手元から push する。push の前に `history/compiled.mjs` で確かめる |
 | 3 記録する | 公開の Actions（`history-view.yml`） | 各時点 P で `replayAt` を計算し直し、項目を `history-compiled` から `srcHash` で引き当て、合成のスナップショットを `archive/store.mjs` の `record()` で `history-view` の `v1/` に足す（`history/replay-record.mjs`）。古い順に、足すだけ |
 
-- 時点：UTC の奇数時ちょうど、2 時間ごと（`history/replay-plan.mjs`）。範囲は `history` の最初の日（`state.firstDay`）から、「読み終えた最後の日の翌日 00:00」と `archive` の `v1/latest.json` の `firstBuildAt` の早い方より前の最後の時点まで。取り込みが終われば 2023-12-11 01:00 から 2026-12-02 11:00 までの約 13,050 時点。
+- 時点：UTC の奇数時ちょうど、2 時間ごと（`history/replay-plan.mjs`。出す側も 2 時間だけを選べ、記録する側は `replay-src.json` の値と照らす）。範囲は `history` の最初の日（`state.firstDay`）から、「読み終えた最後の日の翌日 00:00」と `archive` の `v1/latest.json` の `firstBuildAt` の早い方より前の最後の時点まで。取り込みが終われば 2023-12-11 01:00 から 2026-12-02 11:00 までの約 13,050 時点。
+- 取り込みの途中では動かない：`history` の `v1/state.json` の `done` が `true` でなければ、計画（出す側）も記録も止まります（途中では、ある時点の通報が後の日の行で変わりうる（分けて送られた電文は 6 時間後まで）し、`missingDays` も変わる）。
+- 読んだ `history` を照らす：出したときの `history` のコミットが `replay-src.json` に入り、`history/compiled.mjs` はその一覧が組み立ての manifest の `inputs`（ファイル・sha256・行数）と同じであることを確かめます。記録は、取り出した `history` がそのコミットでなければ何も書かずに止まります。
 - 合成のスナップショット：`{schemaVersion: 1, buildAt: P, fixedSnapshot: true, replay, aviation, maritime: {items: []}}`。`aviation` は `codePayload` が P に返すもの（`statuses`・`fetchedAt` など）の `items` を組み立てた項目に替え、`source` を `REPLAY_SOURCE` にしたもの。項目は組立の出力そのまま（公開のスナップショットを読み手が展開した後の `aviation.items` と同じ形。2026-12-11 の `data` ブランチの源の項目 3,384 件を組み立てると、`archive` の最新の時点にある 3,369 件とバイト単位で同じ。残りは記録の後に来た通報）。海の記録は無い。
-- `replay`：`origin`（出典：AIM Korea の NOTAM 検索、`https://aim.koca.go.kr/`、韓国の国土交通部）、`firstDay`（取り込みの最初の日）、`missingDays`（最初の日から読み終えた最後の日までで読めなかった日の範囲。今は 2023-12-12〜12-17）、`partialUntil`（最初の日から 180 日。それより前は前から有効な通報が欠ける）、`partial`（P がそれより前か）、`compilerRevision`（`history-compiled` の manifest の値）、`collectorCommit`（記録に使った collector のコミット）。
-- manifest には `sections` を持たせず、`record()` がスナップショットから計算した値を、書いたファイルから組み立てたタブと一致したときだけ `sectionsFrom: "snapshot"` で持たせます。持たせられなかった時点が出たら、その実行は止まります。各時点は書いた後に組み立て直して SHA-256 を確かめます（`record()`）。
-- 止まるとき：項目が `history-compiled` に無い（その時点の足りない `srcHash` と地点・番号を一覧で出す。`history` か collector の変換が組み立ての後に変わった）。`recordsAt` が例外を投げた（NOTAMR・NOTAMC とその対象が同じ時点に並んだ）。どちらも次の実行は起動しません。直してから手で起動します。
-- 実行：1 回 50 分記録し、追加だけであること（`archive.yml` と同じ確かめと `archive/append-check.mjs`）を確かめてコミットし、時点が残っていれば次の実行を起動します（`workflow_dispatch`）。定期実行（6 時間おき、53 分）は鎖が切れたときの予備で、`history-compiled` が無ければ何もしません。並行制御は `notam-history-view`（`archive`・`history` とは別）。全部記録し終えた後は何もしないので、定期実行を外します。
+- `replay`：`origin`（出典：AIM Korea の NOTAM 検索、`https://aim.koca.go.kr/`、韓国の国土交通部）、`firstDay`（取り込みの最初の日）、`missingDays`（最初の日から読み終えた最後の日までで読めなかった日の範囲。今は 2023-12-12〜12-17）、`partialUntil`（最初の日から 180 日。それより前は前から有効な通報が欠ける）、`partial`（P がそれより前か）、`compilerRevision`（`history-compiled` の manifest の値）、`historyCommit`（読んだ `history` のコミット）、`collectorCommit`（記録に使った collector のコミット）。
+- `v1/` の中で組立の版と行は変えない：記録は、最新の時点の `compilerRevision`・`historyCommit` が今の `history-compiled`・`history` と違えば、何も書かずに止まります。組立（`compilerRevision`）や行（`history`）が変わったら、書いた時点は書き換えず、設計どおり `v2/` に一から記録し直し、画面の `base` と CSP を変える PR で移ります（今の道具は `v1/` だけなので、そのときに直す）。同じ版・同じ `history` のまま `history-compiled` を作り直す（collector の変換を直して出し直した、など）のは `v1/` の続きで構いません。
+- manifest には `sections` を持たせず、`record()` がスナップショットから計算した値を、書いたファイルから組み立てたタブと一致したときだけ `sectionsFrom: "snapshot"` で持たせます。各時点は書いた後に組み立て直して SHA-256 を確かめます（`record()`）。
+- 止まるとき：項目が `history-compiled` に無い（その時点の足りない `srcHash` と地点・番号を注釈と要約に出す。`history` か collector の変換が組み立ての後に変わった）。`recordsAt` が例外を投げた（NOTAMR・NOTAMC とその対象が同じ時点に並んだ）。時点を記録できなかった（タブが合わないなど。その時点で書いたものは取り消す）。どれも、止まる前に書き終えた時点までを確かめて push し、実行を失敗にして、次の実行は起動しません。定期実行は同じ所でまた止まるので、直すまでリポジトリの変数 `NOTAM_HISTORY_VIEW` を `off` にし、直してから変数を消して手で起動します。始める前の確かめ（`done`、`history` のコミット、2 時間ごと、組立の版、manifest との照合）で止まったときは、何も書かずに失敗します。これも直すまで `off` にします。
+- 実行：1 回 50 分記録し、追加だけであること（`archive.yml` と同じ確かめと `archive/append-check.mjs`）を確かめてコミットし、時点が残っていれば次の実行を起動します（`workflow_dispatch`）。定期実行（6 時間おき、53 分）は鎖が切れたときの予備です。`history-compiled` が無いとき、全部記録し終えたとき（`history-view` の最新が最後の時点）は、`history-compiled` と `history` の行を取る前に終わります。全部記録し終えたら定期実行を外します。並行制御は `notam-history-view`（`archive`・`history` とは別）。
 - 止めるとき：リポジトリの変数 `NOTAM_HISTORY_VIEW` を `off` にし、動いている実行を取り消します。書きかけは push されないので、次の回がその続きから記録し直します。
-- 測った値（手元、2024-06-11〜07-10 の 30 日・360 時点）：出す 1 時点 約 1.6 秒（30 日で約 10 分）、組み立てる 11,209 件で約 20 秒（gz 3.4 MB）、記録する 1 時点 約 2.6 秒（30 日で約 16 分）。`history-view` は 30 日で約 8.2 MB（1 時点 約 20 KB、最初の時点 約 0.7 MB）、1 年で約 90 MB、全体で約 0.3 GB の見込み。航空のタブを読むのは 1 時点あたり最大 25 ファイル・約 1.6 MB。
+- 測った値（手元、2024-06-11〜07-10 の 30 日・360 時点）：出す 1 時点 約 1.6 秒（30 日で約 10 分）、組み立てる 11,209 件で約 20 秒（gz 3.4 MB）、記録する 1 時点 約 2.6 秒（30 日で約 16 分）。`history-view` は 30 日で約 8.2 MB（1 時点 約 20 KB、最初の時点 約 0.7 MB）、1 年で約 90 MB、全体で約 0.3 GB の見込み。航空のタブを読むのは 1 時点あたり最大 25 ファイル・約 1.6 MB。出すのは全体で 37 組前後、同時 4 本で 1 時間半〜2 時間ほど。
 
-手元で動かす手順（`gh` は REST だけ）：
+順番（運用）：
+
+1. `history` の取り込みが終わる（`v1/state.json` の `done` が `true`）。
+2. C3（`archive` の最初の時点との比べ）を動かし、結果に満足する。`history-compiled` はそれまで push しない（push した時点から記録が始まる）。
+3. 出す → 組み立てる → `history-compiled` を push → 記録（下の手順）。
+4. 全部記録し終えたら `history-view.yml` の定期実行を外す。
+
+手元で動かす手順（`gh` は REST だけ。手元のコミットは `TZ=UTC` で）：
 
 ```sh
-# 1 出す：Actions の画面で「Write the source items of past points」を Run workflow（取り込みが終わってから）。終わったら artifact を取り出す
+# 1 出す：Actions の画面で「Write the source items of past points」を Run workflow。
+#   UTC の奇数時 13 分（NOTAM Watch の公開）の前後を避ける（たとえば UTC 偶数時の 20 分ごろ）。
+#   取り込みが終わる前は計画の段で止まる。終わったら artifact を取り出す
 repo=2wrr6c7mmj-jpg/notam-collector
-run=$(gh api "repos/$repo/actions/workflows/history-replay-src.yml/runs?per_page=1" --jq '.workflow_runs[0].id')
+run=$(gh api "repos/$repo/actions/workflows/history-replay-src.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
 id=$(gh api "repos/$repo/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "replay-src") | .id')
 gh api "repos/$repo/actions/artifacts/$id/zip" > /tmp/replay-src.zip
 mkdir /tmp/replay-src && unzip -q /tmp/replay-src.zip -d /tmp/replay-src
-cat /tmp/replay-src/emit-*.json   # 組ごとの時点・項目の数、collector と history のコミット
+cat /tmp/replay-src/replay-src.json | head -n 12   # history のコミット、時点・項目の数
 
 # 2 組み立てる：非公開のクローンで（Node 24.21.0、出力はリポジトリの外）
 node tools/history-compile.mjs --input /tmp/replay-src --out /tmp/history-compiled-out
 
-# 確かめて push する（新しいブランチ。足すだけ）
-git clone -q --no-checkout https://github.com/$repo.git /tmp/hc && cd /tmp/hc
-git switch -q --orphan history-compiled
-mkdir v1 && cp -r /tmp/history-compiled-out/manifest.json /tmp/history-compiled-out/items v1/
+# 確かめて push する（初めて：新しいブランチ。ほかのブランチは取らない）
+git init -q -b history-compiled /tmp/hc && cd /tmp/hc
+git remote add origin https://github.com/$repo.git
+mkdir v1 && cp -r /tmp/history-compiled-out/manifest.json /tmp/history-compiled-out/items /tmp/replay-src/replay-src.json v1/
 node <collector のクローン>/history/compiled.mjs --dir .
-git add v1 && git -c user.name=notam-collector -c user.email=notam-collector@users.noreply.github.com commit -qm "Compiled past items"
+git add v1 && TZ=UTC git -c user.name=notam-collector -c user.email=notam-collector@users.noreply.github.com commit -qm "Compiled past items"
+git push origin history-compiled
+
+# 作り直すとき（2 回目から：今のブランチの上に、v1/ を丸ごと入れ替えるコミットを足す。force push はしない）
+git clone -q --depth 1 --single-branch --branch history-compiled https://github.com/$repo.git /tmp/hc && cd /tmp/hc
+git rm -rq v1 && mkdir v1 && cp -r /tmp/history-compiled-out/manifest.json /tmp/history-compiled-out/items /tmp/replay-src/replay-src.json v1/
+node <collector のクローン>/history/compiled.mjs --dir .
+git add -A v1 && TZ=UTC git -c user.name=notam-collector -c user.email=notam-collector@users.noreply.github.com commit -qm "Compiled past items again"
 git push origin history-compiled
 
 # 3 記録する：Actions の画面で「Record past points into the history-view branch」を Run workflow（以後は自分で次を起動する）
 ```
 
-手元で一部だけ試すときは、空のディレクトリに `--from <日> --to <日>` で記録します（`node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/replay-record.mjs --history ../history --compiled /tmp/hc --archive-latest ../archive/v1/latest.json --view /tmp/view --from 2024-06-11 --to 2024-07-11`）。出すのも同じく `history/replay-emit.mjs --history ../history --from <日> --to <日> --until <ISO> --out <dir>` です。
+作り直すのは、同じ `history` のコミットと同じ組立の版で出し直したときだけです（上記「`v1/` の中で組立の版と行は変えない」。違えば記録が止まります）。
+
+手元で一部だけ試すときは、`history` の作業コピー（git のクローン。`done` が `true`）から出し、封をして、空のディレクトリに `--from <日> --to <日>` で記録します。
+
+```sh
+node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/replay-emit.mjs \
+  --history ../history --from 2024-06-11 --to 2024-07-11 --until 2024-07-11T00:00:00Z --out /tmp/replay-src
+node history/replay-seal.mjs --dir /tmp/replay-src
+# 組み立てて /tmp/hc/v1/ に置く（上の 2）
+node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/replay-record.mjs \
+  --history ../history --compiled /tmp/hc --archive-latest ../archive/v1/latest.json --view /tmp/view --from 2024-06-11 --to 2024-07-11
+node archive/rebuild.mjs --dir /tmp/view --all --check
+```
 
 ## 公開データの採点（`quality` ブランチ）
 

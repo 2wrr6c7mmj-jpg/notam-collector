@@ -7,11 +7,20 @@
 //   v1/items/YYYY/MM/DD.ndjson.gz       one line per distinct source item, in the
 //                                       day it was first written:
 //                                       {"src": srcHash of the source item, "item": the compiled item}
+//   v1/replay-src.json                  written by the source items job
+//                                       (replay-seal.mjs) and put here
+//                                       by hand: the history commit the items
+//                                       were written from, the hours between
+//                                       points, and each source file's sha256
+//                                       and lines
 //
 // checkCompiled reads every file and checks it against the manifest (gzip
-// sha256, text sha256, line count), that nothing else is there, and that each
-// src is in one line only. compiledItems looks compiled items up by src,
-// reading a day file only when an item is not among those of the last point.
+// sha256, text sha256, line count), that nothing else is there, that each
+// src is in one line only, and that replay-src.json lists the very files the
+// compiler read (the manifest's inputs). The recorder then refuses a history
+// checkout at another commit (replay-record.mjs). compiledItems looks
+// compiled items up by src, reading a day file only when an item is not among
+// those of the last point.
 //
 //   node history/compiled.mjs --dir <history-compiled checkout>
 import {createHash} from 'node:crypto';
@@ -21,6 +30,9 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 export const COMPILED_SCHEMA = 'notam-history-compiled-1';
+export const SOURCE_SCHEMA = 'notam-history-replay-src-1';
+export const SOURCE_FILE = 'replay-src.json';
+const SHA1 = /^[a-f0-9]{40}$/;
 const HEX64 = /^[a-f0-9]{64}$/;
 const ITEM_FILE = /^items\/\d{4}\/\d{2}\/\d{2}\.ndjson\.gz$/;
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
@@ -76,7 +88,10 @@ export function checkCompiled(dir) {
     else if (i && row.path <= outputs[i - 1].path) errors.push(`${row.path}: out of order`);
     listed.add(row?.path);
   });
-  const present = [...filesUnder(root)].filter((f) => f !== 'manifest.json');
+  let source;
+  try { source = JSON.parse(fs.readFileSync(path.join(root, SOURCE_FILE), 'utf8')); } catch (e) { errors.push(`v1/${SOURCE_FILE}: ${e.message}`); }
+  if (source) errors.push(...sourceErrors(source, inputs));
+  const present = [...filesUnder(root)].filter((f) => f !== 'manifest.json' && f !== SOURCE_FILE);
   for (const f of present) if (!listed.has(f)) errors.push(`v1/${f}: not in the manifest`);
   if (errors.length) fail(errors);
 
@@ -103,7 +118,21 @@ export function checkCompiled(dir) {
   }
   if (manifest.items !== total) errors.push(`v1/manifest.json: items ${manifest.items}, the files hold ${total}`);
   if (errors.length) fail(errors);
-  return {manifest, files, where};
+  return {manifest, source, files, where};
+}
+
+const fileRow = (r) => JSON.stringify([r?.path, r?.sha256, r?.lines]);
+
+/** What is wrong with a replay-src.json, given the manifest's inputs. */
+export function sourceErrors(source, inputs) {
+  const errors = [], name = `v1/${SOURCE_FILE}`;
+  if (source?.schema !== SOURCE_SCHEMA) errors.push(`${name}: schema is not ${SOURCE_SCHEMA}`);
+  if (!SHA1.test(source?.history ?? '')) errors.push(`${name}: no history commit`);
+  if (!SHA1.test(source?.collector ?? '')) errors.push(`${name}: no collector commit`);
+  if (!Number.isInteger(source?.every)) errors.push(`${name}: no every`);
+  if (!Array.isArray(source?.inputs) || source.inputs.map(fileRow).join('\n') !== inputs.map(fileRow).join('\n'))
+    errors.push(`${name}: its files are not the compiler's inputs (the manifest's), in order, with the same sha256 and lines`);
+  return errors;
 }
 
 /**

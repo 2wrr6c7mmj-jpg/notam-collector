@@ -9,10 +9,15 @@ run-name: history-view-${{ github.event_name }}
 # first. A run records for 50 minutes, commits (only added files; the indexes
 # only gain rows, archive/append-check.mjs), and starts the next run while
 # points are left. GitHub drops most scheduled runs of this repository, so the
-# schedule only restarts a broken chain; without the history-compiled branch a
-# run does nothing. A run stops (and starts no next run) when an item is not
-# in history-compiled (the srcs are listed in the log) or when the rows give
-# a NOTAMR or NOTAMC together with the notice it names.
+# schedule only restarts a broken chain; without the history-compiled branch,
+# or with every point recorded, a run ends before taking history-compiled and
+# the history rows. A run refuses to start when the history branch is not
+# read to its end, or is not at the commit history-compiled was made from
+# (its v1/replay-src.json). It stops when an item is not in history-compiled
+# (the srcs are listed), when the rows give a NOTAMR or NOTAMC together with
+# the notice it names, or when a point cannot be recorded: the points before
+# are pushed, the run fails, and no next run is started. Until it is fixed,
+# set NOTAM_HISTORY_VIEW to "off", or the schedule tries again (README).
 # Stop: set the repository variable NOTAM_HISTORY_VIEW to "off" and cancel the
 # running run (README).
 on:
@@ -38,9 +43,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # history-compiled and history whole (the items and the rows are all
-      # read), the archive's latest.json only. Without history-compiled the
-      # run ends here.
+      # The history state and the archive's first point only; without
+      # history-compiled the run ends here.
       - name: Check out the branches read
         id: inputs
         run: |
@@ -57,18 +61,14 @@ jobs:
             found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" "$branch" || found=$?
             if [ "$found" != 0 ]; then echo "::error::No ${branch} branch, or the branches cannot be listed."; exit 1; fi
           done
-          git clone -q --depth 1 --branch history-compiled --single-branch "$url" "$RUNNER_TEMP/compiled"
-          git clone -q --depth 1 --branch history --single-branch "$url" "$RUNNER_TEMP/history"
-          git clone -q --depth 1 --filter=blob:none --no-checkout --branch archive --single-branch "$url" "$RUNNER_TEMP/archive"
+          for branch in history archive; do
+            git clone -q --depth 1 --filter=blob:none --no-checkout --branch "$branch" --single-branch "$url" "$RUNNER_TEMP/$branch"
+          done
+          git -C "$RUNNER_TEMP/history" sparse-checkout set --no-cone /v1/state.json
+          git -C "$RUNNER_TEMP/history" checkout -q history
           git -C "$RUNNER_TEMP/archive" sparse-checkout set --no-cone /v1/latest.json
           git -C "$RUNNER_TEMP/archive" checkout -q archive
           echo "ready=true" >> "$GITHUB_OUTPUT"
-      - name: Install dependencies
-        if: steps.inputs.outputs.ready == 'true'
-        run: npm install --no-audit --no-fund --no-package-lock
-      - name: Test the replay and archive code
-        if: steps.inputs.outputs.ready == 'true'
-        run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs --test tests/history-replay-*.test.mjs tests/archive-*.test.mjs
       # As archive.yml: the day indexes, the newest point, the full point it
       # may be based on, its entry files, and the newest point's month index
       # (points are added in time order, so later months are new files).
@@ -100,10 +100,44 @@ jobs:
             git init -q -b history-view "$dir"
           fi
           echo "VIEW_DIR=$dir" >> "$GITHUB_ENV"
+      # Stops unless the history branch is read to its end; with every point
+      # recorded, the run ends here.
+      - name: Count the points left
+        id: left
+        if: steps.inputs.outputs.ready == 'true'
+        run: |
+          set -e
+          node history/replay-plan.mjs --state "$RUNNER_TEMP/history/v1/state.json" --archive-latest "$RUNNER_TEMP/archive/v1/latest.json" \
+            --view-latest "$VIEW_DIR/v1/latest.json" --output "$GITHUB_OUTPUT"
+          left=$(sed -n 's/^left=//p' "$GITHUB_OUTPUT" | tail -n 1)
+          if [ "$left" = 0 ]; then
+            echo "::notice::Every past point is recorded; nothing to do (the schedule can be taken out)."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      # history-compiled and history whole (the items and the rows are all read).
+      - name: Check out history-compiled and the history rows
+        if: steps.left.outputs.go == 'true'
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          git clone -q --depth 1 --branch history-compiled --single-branch "$url" "$RUNNER_TEMP/compiled"
+          git -C "$RUNNER_TEMP/history" sparse-checkout disable
+      - name: Install dependencies
+        if: steps.left.outputs.go == 'true'
+        run: npm install --no-audit --no-fund --no-package-lock --ignore-scripts
+      - name: Test the replay and archive code
+        if: steps.left.outputs.go == 'true'
+        run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs --test tests/history-replay-*.test.mjs tests/archive-*.test.mjs
+      # A stop at a point leaves the points before it to be pushed
+      # (stopped=true); the last step then fails the run.
       - name: Record past points
         id: record
-        if: steps.inputs.outputs.ready == 'true'
-        run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/replay-record.mjs --history "$RUNNER_TEMP/history" --compiled "$RUNNER_TEMP/compiled" --archive-latest "$RUNNER_TEMP/archive/v1/latest.json" --view "$VIEW_DIR" --minutes 50 --collector "$GITHUB_SHA" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+        if: steps.left.outputs.go == 'true'
+        run: |
+          node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/replay-record.mjs --history "$RUNNER_TEMP/history" --compiled "$RUNNER_TEMP/compiled" \
+            --archive-latest "$RUNNER_TEMP/archive/v1/latest.json" --view "$VIEW_DIR" --minutes 50 --collector "$GITHUB_SHA" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
       - name: Rebuild the newest point from the files and compare
         if: steps.record.outputs.recorded != '' && steps.record.outputs.recorded != '0'
         run: node archive/rebuild.mjs --dir "$VIEW_DIR" --check
@@ -142,7 +176,18 @@ jobs:
           git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:history-view
           echo "Pushed $(git rev-parse --short HEAD) to history-view."
       - name: Start the next run
-        if: ${{ success() && steps.record.outputs.more == 'true' && vars.NOTAM_HISTORY_VIEW != 'off' }}
+        if: ${{ success() && steps.record.outputs.more == 'true' && steps.record.outputs.stopped != 'true' && vars.NOTAM_HISTORY_VIEW != 'off' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-view.yml/dispatches" -f ref=main
+      # After the points before the stop are pushed: the run fails, no next
+      # run is started. Until it is fixed, NOTAM_HISTORY_VIEW=off keeps the
+      # schedule from doing the same again (README).
+      - name: Fail the run where the recording stopped
+        if: steps.record.outputs.stopped == 'true'
+        env:
+          REASON: ${{ steps.record.outputs.reason }}
+          LAST: ${{ steps.record.outputs.last }}
+        run: |
+          echo "::error::Recording stopped (${REASON}). Points up to ${LAST:-none} are on history-view; no next run. Set NOTAM_HISTORY_VIEW to off until it is fixed (README)."
+          exit 1

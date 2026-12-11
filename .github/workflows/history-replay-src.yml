@@ -1,25 +1,30 @@
 name: Write the source items of past points
 run-name: history-replay-src
 # Step 1 of the past points as snapshots (README "Past points as snapshots"):
-# for every point of the replay (odd UTC hours, every 2 h unless `every` says
-# otherwise) before the archive's first point, the collector's aviation items
-# at that point (history/replay-emit.mjs), each written once, the first time
-# it is seen, into the file of that UTC day. The points are split into chunks
-# of whole days, one job each, all on the same commit of the history branch.
-# The result is one artifact, replay-src (YYYY/MM/DD.ndjson and one
-# emit-<day>.json per chunk), the input of the private compiler; it is taken
-# by hand through the REST API and kept 7 days. Nothing is pushed.
-# Run by hand only, once the history branch is read to its end.
+# for every point of the replay (odd UTC hours, every 2 h) before the
+# archive's first point, the collector's aviation items at that point
+# (history/replay-emit.mjs), each written once, the first time it is seen,
+# into the file of that UTC day. The points are split into chunks of whole
+# days, one job each (4 at a time), all on the same commit of the history
+# branch. The result is one artifact, replay-src (YYYY/MM/DD.ndjson, one
+# emit-<day>.json per chunk, and replay-src.json: the history commit and each
+# file's sha256 and lines, history/replay-seal.mjs, which goes into
+# history-compiled beside the compiler's manifest), the input of the private
+# compiler; it is taken by hand through the REST API and kept 7 days.
+# Nothing is pushed. Run by hand only, once the history branch is read to its
+# end (the plan stops before that), away from the publication at 13 past odd
+# UTC hours.
 on:
   workflow_dispatch:
     inputs:
+      # The recorder records every 2 h only (and checks replay-src.json).
       every:
         description: 'Hours between points'
         type: choice
-        options: ['2', '6']
+        options: ['2']
         default: '2'
       chunk_days:
-        description: 'Days a job writes (about 8 minutes for 30 days at 2 h)'
+        description: 'Days a job writes (about 10 minutes for 30 days at 2 h)'
         type: string
         default: '30'
 permissions:
@@ -35,6 +40,7 @@ jobs:
     outputs:
       chunks: ${{ steps.plan.outputs.chunks }}
       until: ${{ steps.plan.outputs.until }}
+      points: ${{ steps.plan.outputs.points }}
       history: ${{ steps.read.outputs.history }}
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +50,9 @@ jobs:
         with:
           node-version: '22'
       # The state of the history branch (its commit is the one every job reads)
-      # and the archive's first point. Either branch missing stops the run.
+      # and the archive's first point. Either branch missing stops the run, and
+      # so does a history branch not read to its end (the plan), no chunk, or
+      # more chunks than a matrix takes.
       - name: Read the history state and the archive's first point
         id: read
         run: |
@@ -72,12 +80,14 @@ jobs:
   emit:
     needs: plan
     runs-on: ubuntu-24.04
-    # 30 days at 2 h take about 8 minutes, and reading the rows 10 seconds.
+    # 30 days at 2 h take about 10 minutes, and reading the rows 10 seconds.
     timeout-minutes: 60
     strategy:
       # One chunk that stops (recordsAt refused the rows at a point) stops the rest.
       fail-fast: true
-      max-parallel: 10
+      # GitHub Free runs 20 jobs at a time over all the owner's repositories;
+      # the publication and the collection must not wait.
+      max-parallel: 4
       matrix:
         chunk: ${{ fromJSON(needs.plan.outputs.chunks) }}
     steps:
@@ -88,7 +98,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install dependencies
-        run: npm install --no-audit --no-fund --no-package-lock
+        run: npm install --no-audit --no-fund --no-package-lock --ignore-scripts
       - name: Test the replay code
         run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs --test tests/history-replay-*.test.mjs
       - name: Check out the history branch at the planned commit
@@ -110,15 +120,37 @@ jobs:
           name: replay-src-${{ matrix.chunk.from }}
           path: ${{ runner.temp }}/replay-src
           if-no-files-found: error
-          retention-days: 7
-  merge:
-    needs: emit
+          retention-days: 1
+  # The chunks in one directory; every chunk planned, written from the same
+  # history commit, and the day files they wrote, are checked, and
+  # replay-src.json is added (history/replay-seal.mjs).
+  seal:
+    needs: [plan, emit]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/upload-artifact/merge@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: replay-src-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/replay-src
+      - name: Check the chunks and write replay-src.json
+        env:
+          HISTORY: ${{ needs.plan.outputs.history }}
+          CHUNKS: ${{ needs.plan.outputs.chunks }}
+          EVERY: ${{ inputs.every }}
+        run: |
+          set -eo pipefail
+          node history/replay-seal.mjs --dir "$RUNNER_TEMP/replay-src" --history-commit "$HISTORY" --every "$EVERY" --chunks "$CHUNKS" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
           name: replay-src
-          pattern: replay-src-*
-          delete-merged: true
+          path: ${{ runner.temp }}/replay-src
+          if-no-files-found: error
           retention-days: 7
