@@ -1,0 +1,116 @@
+name: Read past China MSA warnings into the history-navwarn branch
+run-name: history-navwarn-${{ github.event_name }}
+# A one-off backfill of the navigational warnings the China MSA sea bureaus
+# published from 2024-12-01 to 2026-12-03 (history/cn-backfill.mjs; README
+# "過去の中国の航行警告"). Each run reads the bureaus' lists and articles,
+# newest day first, for 230 minutes, one request every 2.5 seconds, commits
+# the day files to the history-navwarn branch (append only), and starts the
+# next run while days remain. After a stop it waits 3 h, doubling to 24 h
+# (24 h after a refusal); a run sleeps up to 90 minutes of that wait, then
+# reads or hands over. The schedule only restarts a broken chain. After 8
+# stops in a row the backfill stays stopped. A manual run with retry reads
+# at once, within that wait. Stop: set the repository variable NAVWARN_HISTORY
+# to "off" and cancel the running run.
+on:
+  schedule:
+    - cron: '47 2-23/3 * * *'
+  workflow_dispatch:
+    inputs:
+      retry:
+        description: 'Read now, even within the wait after a stop or a refusal (by hand, after a fix)'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: navwarn-history
+  cancel-in-progress: false
+jobs:
+  backfill:
+    if: github.ref == 'refs/heads/main' && vars.NAVWARN_HISTORY != 'off'
+    runs-on: ubuntu-24.04
+    # Up to 90 minutes of waiting after a stop, then 230 minutes of reading.
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund --no-package-lock
+      - name: Test the history code
+        env:
+          NODE_OPTIONS: --no-warnings --experimental-transform-types --import ./runtime/register.mjs
+        run: node --test tests/history-cn-msa.test.mjs
+      # Only the state and the README: day files are written once and never read here.
+      - name: Check out the history-navwarn branch
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          dir="$RUNNER_TEMP/history-navwarn"
+          found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" history-navwarn || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
+            git clone -q --depth 1 --filter=blob:none --no-checkout --branch history-navwarn --single-branch "$url" "$dir"
+            cd "$dir"
+            git sparse-checkout set --no-cone /README.md /v1/state.json
+            git checkout -q history-navwarn
+          else
+            echo "No history-navwarn branch yet; this run starts it."
+            git init -q -b history-navwarn "$dir"
+          fi
+          echo "HISTORY_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Read past days
+        id: read
+        env:
+          RETRY: ${{ inputs.retry && 'true' || 'false' }}
+        run: node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/cn-backfill.mjs --dir "$HISTORY_DIR" --minutes 230 --wait-max 90 --retry "$RETRY" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
+      # Day files may only be added; only the state and the README may change.
+      - name: Stage, and stop unless every other change is a new day file
+        id: stage
+        if: ${{ !cancelled() && steps.read.outcome != 'skipped' }}
+        run: |
+          set -e
+          cd "$HISTORY_DIR"
+          cat > README.md <<'EOF'
+          Written by the history-navwarn workflow of notam-collector only (history/cn-backfill.mjs).
+          v1/china-msa/YYYY/MM/DD.ndjson.gz: the navigational warnings that the "航行警告"
+          lists of the China MSA sea bureaus (www.msa.gov.cn) date on that day (Beijing
+          time), one JSON row per warning: the bureau, the article URL, the list's title
+          and date, and the article's title, number, publication time and full text as
+          the collector's parser reads them. A row marked late was listed after its day
+          had been written. v1/state.json: the days read, their row counts by bureau,
+          and where the next run goes on.
+          EOF
+          git add --sparse -A
+          git diff --cached --name-status
+          bad=$(git diff --cached --name-status --no-renames | awk '
+            $1 == "A" && $2 ~ /^v1\/china-msa\/[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9]\.ndjson\.gz$/ { next }
+            ($1 == "A" || $1 == "M") && ($2 == "v1/state.json" || $2 == "README.md") { next }
+            { print }')
+          if [ -n "$bad" ]; then
+            echo "::error::The history-navwarn branch may only gain day files; these changes are refused:"
+            echo "$bad"
+            exit 1
+          fi
+      - name: Commit and push (append only)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          cd "$HISTORY_DIR"
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          next=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("v1/state.json","utf8")).next || "")')
+          git commit -q -m "Past China MSA warnings down to ${next}"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:history-navwarn
+          echo "Pushed $(git rev-parse --short HEAD) to history-navwarn."
+      - name: Start the next run
+        if: ${{ success() && steps.read.outputs.more == 'true' && vars.NAVWARN_HISTORY != 'off' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/dispatches" -f ref=main
