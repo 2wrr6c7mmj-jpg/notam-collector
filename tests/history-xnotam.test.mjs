@@ -329,7 +329,7 @@ test('in a chain, a run sleeps through the wait (up to its limit) and every stop
   // The next run is within the 3 h wait: it sleeps the rest (less the slack), then reads.
   t += 60000;
   const second = await backfill({dir, sleep, search: failing, now, waitMaxMs: 270 * 60000, end: '2026-12-03'});
-  assert.equal(slept.at(-1), 3 * 3600000 - 30 * 60000 - 60000);
+  assert.equal(slept.at(-1), 3 * 3600000 - 60000, 'a chain sleeps the whole wait');
   assert.equal(second.state.stopped.count, 2);
   assert.equal(second.more, true);
   // A wait longer than the limit: sleep the limit and hand over without reading.

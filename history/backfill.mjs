@@ -46,8 +46,9 @@ export const STATE_PATH = 'v1/state.json';
  * in a row up to 24 h; at least 24 h after a refusal. After MAX_STOPS stops
  * in a row the backfill stays stopped until `state.stopped` is removed by
  * hand. A run that read days and then failed (not refused) may be retried at
- * once, by the next run it starts. The wait is measured with SLACK_MS to
- * spare, so the 3-hourly schedule does not add a whole period to it. */
+ * once, by the next run it starts. A run started by the schedule measures
+ * the wait with SLACK_MS to spare, so the 3-hourly schedule does not add a
+ * whole period to it; a run in a chain sleeps the whole wait. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
@@ -173,7 +174,8 @@ export async function oldestDay(search, {from = SEARCH_FROM, end = END_DAY} = {}
 /**
  * One run. Returns {days, rows, more, stopped, waiting, state}. Never throws
  * for the source's failures: they end the run with `stopped` set, so the days
- * read so far are kept. A run within the wait after a stop does nothing.
+ * read so far are kept. A run within the wait after a stop asks the source
+ * nothing: it returns at once, or in a chain sleeps first (waitMaxMs).
  */
 export async function backfill({dir, search = client(), retry = false, waitMaxMs = 0, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), budgetMs = 40 * 60000, end = END_DAY, codes = collectorCodes()}) {
   let started = now();
@@ -192,7 +194,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   if (state.done) return {...out, state};
   if (state.codes.join(',') !== codes.join(',')) throw new Error('The location list changed since the backfill began; see the README before going on.');
   const wait = waitAfterStop(state.stopped);
-  const left = state.stopped && !(retry && wait !== Infinity) ? wait - SLACK_MS - (started - Date.parse(state.stopped.at)) : 0;
+  const left = state.stopped && !(retry && wait !== Infinity) ? wait - (chain ? 0 : SLACK_MS) - (started - Date.parse(state.stopped.at)) : 0;
   if (left > 0) {
     if (chain && wait !== Infinity) {
       const ms = Math.min(left, waitMaxMs);
@@ -266,8 +268,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
     if (state.next > end) { state.done = true; out.more = false; }
   } catch (e) {
     const refused = e instanceof Refused;
-    // A run that read days and then failed (not refused) hands over once, and
-    // that next run may read at once; when it fails too, the waits apply.
+    // After a run that read days and then failed (not refused), the next run
+    // may read at once; when it fails too, the waits apply. In a chain every
+    // stop hands over (the next run sleeps the wait) until MAX_STOPS.
     const retryNow = !refused && out.days > 0;
     stop(`${refused ? 'refused' : 'failed'}: ${e.message}`, refused, retryNow);
     out.more = chain ? state.stopped.count < MAX_STOPS : retryNow;
@@ -294,6 +297,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const r = await backfill({dir: a.dir, search, end, retry: a.retry === 'true', waitMaxMs: waitMax * 60000, budgetMs: Number(a.minutes || 40) * 60000});
   const s = r.state;
   const lines = [
+    ...(r.slept ? [`Slept ${Math.round(r.slept / 60000)} minutes of the wait after the stop at ${s.stopped?.at}.`] : []),
     r.waiting ? `Past NOTAMs: waiting after the last stop (${s.stopped?.at}).` : `Past NOTAMs: ${r.days} days, ${r.rows} rows read in ${search.requests} requests.`,
     `Oldest day ${s.firstDay ?? '-'}, next ${s.next ?? '-'}, end ${s.end}${s.done ? ' (done)' : ''}.`,
     ...(r.stopped ? [`Stopped: ${r.stopped}`] : []),
@@ -301,5 +305,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(lines.join('\n'));
   if (a.summary) appendFileSync(a.summary, lines.join('\n\n') + '\n');
   if (r.stopped) console.log(`::warning::${r.stopped}`);
-  if (a.output) appendFileSync(a.output, `days=${r.days}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\n`);
+  if (a.output) appendFileSync(a.output, `days=${r.days}\nslept=${Math.round((r.slept || 0) / 60000)}\nmore=${r.more}\ndone=${s.done}\nstopped=${r.stopped ? 'true' : 'false'}\n`);
 }
