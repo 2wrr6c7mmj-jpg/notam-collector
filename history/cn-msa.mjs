@@ -6,8 +6,10 @@
 //
 // Checked on 2026-12-11 from GitHub Actions: no robots.txt (404); each list
 // has 20 rows a page, newest first, at index_N.jhtml (index_N.html for
-// Jiangxi); the lists go back to 2019-2020 (Jiangsu and Jiangxi to 2016 and
-// 2015); articles are static pages with the full text.
+// jx-local); the lists go back to 2019-2020 (js to 2016-04, cj to 2019-01,
+// jx-local to 2015-11); articles are static pages with the full text, the
+// oldest ones too. A page past a list's last answers 200 with the list's
+// count and no rows (index_N.html: 404).
 import {gzipSync, gunzipSync} from 'node:zlib';
 import {chinaFirstPageEntries, parseChinaFirstPageArticle, publicationEvidence} from '../site/lib/nav-china-first-page.ts';
 import {navSources} from '../site/lib/nav-sources.ts';
@@ -77,8 +79,8 @@ export const articleMarks = (html) => [...String(html).matchAll(/<meta\b[^>]*>/g
  * One stored row from an article page. `text` is the body as the collector
  * reads it. status: 'read'; 'no-body' (an article page whose body the parser
  * finds empty); 'parse-error' (the parser threw); 'not-article' (no body and
- * none of an article's marks, like a challenge page: the backfill stops on
- * it and never stores it).
+ * none of an article's marks, like a challenge page: stored only while the
+ * bureau's first list page still reads, otherwise the backfill stops).
  */
 export async function articleRow(html, listed, source, now = Date.now()) {
   const entry = {url: listed.url, title: listed.title, position: 0, status: 'pending', publication: listed.raw ? publicationEvidence(listed.raw, 'list-row') : null};

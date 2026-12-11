@@ -7,8 +7,8 @@
 // bureau's list has been read past it (to a row of an earlier day), so the
 // day file holds every warning the lists date on that day. Rows that move
 // down the lists while they are read (new warnings are added on top) come
-// again on a later page; they are dropped by URL (the URLs of each list's
-// last page read, and of the days written lately). A row dated after a day
+// again on a later page; they are dropped by URL (the last SEEN_URLS URLs
+// read in each list, and the URLs of the days written lately). A row dated after a day
 // already written, and not seen before, goes into the day being written,
 // marked `late`.
 //
@@ -42,6 +42,8 @@ export const UNREAD_LIMIT = 20;
 export const KEEP_HTML = 60000;
 /** Pages a list may go back in a row looking for a row read before. */
 export const MAX_BACK = 10;
+/** More rows than this in one day that show up after their own day was written: something is reading the lists again. */
+export const LATE_LIMIT = 50;
 /** After a stop, runs wait 3 h, doubling to 24 h (at least 24 h after a refusal); after MAX_STOPS stops in a row the backfill stays stopped. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
@@ -207,20 +209,28 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         while (!list.finished && !(list.oldest && list.oldest < day)) {
           if (over()) { out.more = true; break run; }
           const n = list.page > 0 && !(fresh[source.id] > now() - REREAD_MS) ? list.page : list.page + 1;
-          let html;
+          let html, size;
           try {
             html = await search.get(pageUrl(source.url, n));
+            size = listSize(html);
           } catch (e) {
             if (e instanceof Final && e.status < 400) throw new Refused(`${e.message} (a list)`);
-            throw e;
+            // A static list (jx-local) answers 404 past its last page: if its
+            // first page says it has fewer pages now, the list grew shorter.
+            if (!(e instanceof Final && e.status === 404 && n > 1)) throw e;
+            size = listSize(await search.get(source.url));
+            if (!(size && n > size.pages)) throw e;
           }
           fresh[source.id] = now();
-          const size = listSize(html);
           // Past the end of a list that has grown shorter: rows were removed
           // above, and rows not read yet may have moved up onto pages already
           // read. Go to the list's last page and, from there, back to a known
-          // row, as for rows removed above.
+          // row, as for rows removed above. The site answers a page past the
+          // last with the list's own count and no rows (2026-12-11).
           if (size && n > size.pages && n > 1) {
+            // A list does not lose more pages than a run may go back: a page
+            // that says so (an empty answer, a stale copy) is a failure.
+            if (!size.count || n - 1 - size.pages > MAX_BACK) throw new Error(`${source.id} page ${n}: the list now says ${size.count} rows (${size.pages} pages), more pages fewer than a run goes back`);
             backs[source.id] = (backs[source.id] || 0) + 1;
             if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
             list.page = Math.max(1, Math.min(size.pages, n - 1));
@@ -232,7 +242,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           // above, and some may have moved up past that page. Read it again.
           if (size && n === list.page + 1 && n > 1 && list.count && size.count < list.count) {
             backs[source.id] = (backs[source.id] || 0) + 1;
-            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: page ${n} kept saying fewer rows (${size.count}) than page ${list.page} (${MAX_BACK} reads again in a row)`);
             list.count = size.count;
             delete fresh[source.id];
             writeState(dir, state);
@@ -245,7 +255,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           // up past it, so go back a page before going on. (Rows added on top
           // move rows down instead, which are no older than the oldest read.)
           const known = (r) => list.seen?.includes(r.url) || state.recent[r.url] || state.pending.some((p) => p.url === r.url);
-          if (n === list.page && n > 1 && list.oldest && rows.every((r) => r.date && r.date <= list.oldest && !known(r))) {
+          const dated = rows.filter((r) => r.date);
+          if (n === list.page && n > 1 && list.oldest && dated.length && dated.every((r) => r.date <= list.oldest) && !rows.some(known)) {
             backs[source.id] = (backs[source.id] || 0) + 1;
             if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
             list.page = n - 1;
@@ -269,9 +280,11 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           const dates = rows.map((r) => r.date).filter(Boolean).sort();
           if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
           list.seen = [...new Set([...rows.map((r) => r.url), ...(list.seen || [])])].slice(0, SEEN_URLS);
+          // Only a page past the last one read is progress: a page read again
+          // after a step back does not end the steps back.
+          if (n > list.page) backs[source.id] = 0;
           list.page = n;
           if (size) list.count = size.count;
-          backs[source.id] = 0;
           const oldest = dates[0];
           if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
           writeState(dir, state);
@@ -283,6 +296,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       // Whether each article was read, added to the window once the day is written.
       let marks = '';
       for (const p of take) {
+        // Out of time: leave the day to the next run rather than be cut off
+        // before the commit. Its rows stay pending.
+        if (over()) { out.more = true; break run; }
         const source = sources.find((s) => s.id === p.bureau);
         const base = {bureau: p.bureau, url: p.url, listTitle: p.title, listDate: p.raw};
         let row;
@@ -312,6 +328,8 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         row.readAt = new Date(now()).toISOString();
         rows.push(row);
       }
+      const late = rows.filter((r) => r.late).length;
+      if (late > LATE_LIMIT) throw new Error(`${late} rows of ${day} came after their own day was written; a list is being read again`);
       // Only a full checkout has the day files; the workflow's stage step is
       // what keeps the branch append only.
       const file = path.join(dir, dayPath(day));
@@ -320,7 +338,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       writeFileSync(file, packDay(rows));
       const by = {}, status = {};
       for (const r of rows) { by[r.bureau] = (by[r.bureau] || 0) + 1; status[r.status] = (status[r.status] || 0) + 1; }
-      state.days[day] = {rows: rows.length, by, status, ...(rows.some((r) => r.late) ? {late: rows.filter((r) => r.late).length} : {})};
+      state.days[day] = {rows: rows.length, by, status, ...(late ? {late} : {})};
       for (const p of take) state.recent[p.url] = day;
       const keep = addDays(day, RECENT_DAYS);
       for (const [u, d] of Object.entries(state.recent)) if (d > keep) delete state.recent[u];
