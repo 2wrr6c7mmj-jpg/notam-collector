@@ -82,13 +82,14 @@ export function writeState(dir, state) {
   writeFileSync(file, JSON.stringify(state, null, 1) + '\n');
 }
 
-/** How long runs wait after the last stop, or Infinity once stopped for good. */
 /**
- * Why the backfill needs someone to look, or null: stopped for good, a stop
- * only a person can end, or no day written for STALE_MS. Runs then fail, and
+ * Why the backfill needs someone to look, or null: undated rows set aside
+ * that no one has seen (skippedSeen), stopped for good, a stop only a person
+ * can end, or no day written for STALE_MS. Runs then fail, and
  * the chain leaves the next run to the schedule, whose failures are heard.
  */
 export function needsLook(state, t) {
+  if ((state.skipped?.length || 0) > (state.skippedSeen || 0)) return `${state.skipped.length - (state.skippedSeen || 0)} undated list rows set aside (skipped)`;
   if (state.done) return null;
   const s = state.stopped;
   if (waitAfterStop(s) === Infinity) return `stopped after ${s.count} stops in a row: ${s.reason}`;
@@ -97,6 +98,7 @@ export function needsLook(state, t) {
   return null;
 }
 
+/** How long runs wait after the last stop, or Infinity once stopped for good. */
 export function waitAfterStop(stopped) {
   if (!stopped) return 0;
   if ((stopped.count || 0) >= MAX_STOPS) return Infinity;
@@ -177,7 +179,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   const chain = waitMaxMs > 0;
   let state = readState(dir) ?? newState(end, from, sources.map((s) => s.id));
   const out = {days: 0, rows: 0, more: false, stopped: null, waiting: false, alert: null};
-  if (state.done) return {...out, state};
+  if (state.done) return {...out, alert: needsLook(state, started), state};
   // The first run counts its time without a day from its start.
   state.updatedAt ||= new Date(started).toISOString();
   state.skipped ||= [];
@@ -189,13 +191,15 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   const wait = waitAfterStop(state.stopped);
   const left = state.stopped && !(retry && wait !== Infinity) ? wait - (started - Date.parse(state.stopped.at)) : 0;
   if (left > 0) {
-    if (chain && wait !== Infinity) {
+    // A run that is to fail for a look does not sleep first.
+    const look = needsLook(state, started);
+    if (chain && wait !== Infinity && !look) {
       const ms = Math.min(left, waitMaxMs);
       await sleep(ms);
       out.slept = ms;
       started = now();
     }
-    if (!chain || wait === Infinity || left > waitMaxMs) {
+    if (!chain || wait === Infinity || left > waitMaxMs || look) {
       out.waiting = true;
       out.alert = needsLook(state, now());
       out.more = chain && wait !== Infinity && !out.alert;
@@ -250,7 +254,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       // Read every list past this day.
       for (const source of sources) {
         const list = state.lists[source.id];
-        while (!list.finished && !(list.oldest && list.oldest < day)) {
+        // Past a day once the newest row of its last page is older: a row
+        // dated out of order does not end the reading early.
+        while (!list.finished && !((list.past ?? list.oldest) && (list.past ?? list.oldest) < day)) {
           if (over()) { out.more = true; break run; }
           const n = list.page > 0 && !(fresh[source.id] > now() - REREAD_MS) ? list.page : list.page + 1;
           let html, size;
@@ -329,8 +335,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           if (n > list.page) backs[source.id] = 0;
           list.page = n;
           if (size) list.count = size.count;
-          const oldest = dates[0];
-          if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
+          if (dates.length) list.past = dates[dates.length - 1];
+          // The last page holds what the count leaves for it.
+          if (size && n >= size.pages && rows.length !== size.count - (size.pages - 1) * size.limit) throw new Error(`${source.id} page ${n}: ${rows.length} rows on the last page of a list of ${size.count} (${size.limit} a page)`);
+          if ((list.past && list.past < state.from) || (size && n >= size.pages)) list.finished = true;
           writeState(dir, state);
         }
       }

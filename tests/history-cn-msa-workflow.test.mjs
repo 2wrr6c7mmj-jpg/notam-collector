@@ -110,7 +110,8 @@ test('a run whose days cannot be committed switches the workflow off', () => {
   const at = text.indexOf('- name: Switch the workflow off when its days cannot be committed');
   assert.ok(at > text.indexOf('- name: Commit and push (append only)'));
   const step = text.slice(at);
-  assert.match(step, /if: \$\{\{ failure\(\) && \(steps\.stage\.outcome == 'failure' \|\| steps\.commit\.outcome == 'failure'\) \}\}/);
+  // Not by a run the chain started: its failure reaches no one.
+  assert.match(step, /if: \$\{\{ failure\(\) && \(steps\.stage\.outcome == 'failure' \|\| steps\.commit\.outcome == 'failure'\) && github\.triggering_actor != 'github-actions\[bot\]' \}\}/);
   assert.match(step, /actions\/workflows\/history-navwarn\.yml\/disable/);
   assert.match(text, /- name: Commit and push \(append only\)\n\s+id: commit\n/);
   assert.match(text, /^\s+actions: write$/m);
@@ -150,4 +151,13 @@ test('a backfill that needs a look fails its runs, so that someone hears of it',
     if (alert === 'true') assert.match(r.stdout, new RegExp(`::error::Past China MSA warnings need a look: ${why.source}`));
     else assert.doesNotMatch(r.stdout, /::error::/);
   }
+});
+
+test('a backfill done switches its workflow off', () => {
+  const text = yml();
+  const at = text.indexOf('- name: Switch the workflow off once the backfill is done');
+  assert.ok(at > text.indexOf('- name: Start the next run'));
+  const step = text.slice(at, text.indexOf('- name:', at + 10));
+  assert.match(step, /if: \$\{\{ success\(\) && steps\.read\.outputs\.done == 'true' && steps\.read\.outputs\.alert != 'true' \}\}/);
+  assert.match(step, /actions\/workflows\/history-navwarn\.yml\/disable/);
 });

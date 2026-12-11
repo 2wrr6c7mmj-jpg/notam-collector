@@ -12,7 +12,8 @@ run-name: history-navwarn-${{ github.event_name }}
 # stops in a row the backfill stays stopped. When it needs a look (stopped
 # for good, a stop only a person can end, or no day written for 48 hours) a
 # run fails and does not hand over: the scheduled runs go on and fail, and
-# their failures reach the schedule's owner. A manual run with retry reads
+# their failures reach the schedule's owner. Once done, a run switches the
+# workflow off. A manual run with retry reads
 # at once, within that wait. Stop: set the repository variable NAVWARN_HISTORY
 # to "off" and cancel the running run.
 on:
@@ -127,12 +128,24 @@ jobs:
         run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/dispatches" -f ref=main
       # The state is only saved by the commit, so a run that cannot commit
       # would be read again by every scheduled run: switch the workflow off.
+      # Only a run whose failure reaches someone does: a run the chain started
+      # fails and leaves the next one to the schedule, which fails again
+      # (and is heard) unless the cause is gone.
       - name: Switch the workflow off when its days cannot be committed
-        if: ${{ failure() && (steps.stage.outcome == 'failure' || steps.commit.outcome == 'failure') }}
+        if: ${{ failure() && (steps.stage.outcome == 'failure' || steps.commit.outcome == 'failure') && github.triggering_actor != 'github-actions[bot]' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "::error::The days read could not be committed to history-navwarn; the workflow is switched off until someone looks (enable it again in the Actions tab)."
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/disable"
+      # Every list read to its end: nothing is left for the schedule, unless
+      # the runs are to fail for a look (undated rows no one has seen).
+      - name: Switch the workflow off once the backfill is done
+        if: ${{ success() && steps.read.outputs.done == 'true' && steps.read.outputs.alert != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::notice::The past China MSA warnings are all read; the workflow is switched off."
           gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/disable"
       # A failed run, so that someone hears of it; the reason is in the
       # reading step's error and the run's summary.
