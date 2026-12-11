@@ -37,9 +37,34 @@ export function listSize(html) {
   return count !== null && limit ? {count, limit, pages: Math.max(1, Math.ceil(count / limit))} : null;
 }
 
+const ROW = /<li\b[^>]*\bclass\s*=\s*["'][^"']*\bmain_list_li\b[^"']*["'][^>]*>\s*<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>\s*<span\b[^>]*\bclass\s*=\s*["']name["'][^>]*>([\s\S]*?)<\/span>\s*<span\b[^>]*\bclass\s*=\s*["']time["'][^>]*>\s*(\d{4}-\d{2}-\d{2})\s*<\/span>\s*<\/a>\s*<\/li>/gi;
+const entity = (t) => t.replace(/&nbsp;/g, ' ').replace(/&ldquo;|&rdquo;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
+
+/**
+ * The rows of a list page in the site's own list template, for a page the
+ * collector's parser does not take: it picks the list by warning words in the
+ * titles (航警, 航行警告, …), and an old page may have none in all 20 rows.
+ */
+export function templateRows(html, base) {
+  return [...String(html).matchAll(ROW)].map((m) => {
+    const url = new URL(entity(m[1]), base).href;
+    const title = entity(m[2].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    return {url, title, date: m[3], raw: m[3], ...(ARTICLE_PATH.test(new URL(url).pathname) && new URL(url).origin === BASE ? {} : {attachment: url})};
+  });
+}
+
 /** The rows of one list page: {url, title, date (Beijing day) or null, raw, attachment}. */
 export function listRows(html, base) {
-  return chinaFirstPageEntries(html, base).map((e) => ({
+  let entries;
+  try {
+    entries = chinaFirstPageEntries(html, base);
+  } catch (e) {
+    if (!/container is missing/.test(e?.message) || listSize(html) === null) throw e;
+    const rows = templateRows(html, base);
+    if (!rows.length) throw e;
+    return rows;
+  }
+  return entries.map((e) => ({
     url: e.url,
     title: e.title,
     date: e.publication?.date || null,

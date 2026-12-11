@@ -44,6 +44,8 @@ export const KEEP_HTML = 60000;
 export const MAX_BACK = 10;
 /** More rows than this in one day that show up after their own day was written: something is reading the lists again. */
 export const LATE_LIMIT = 50;
+/** Runs an article may fail in (after the client's own retries) before it is stored as unreachable. */
+export const FAIL_RUNS = 3;
 /** After a stop, runs wait 3 h, doubling to 24 h (at least 24 h after a refusal); after MAX_STOPS stops in a row the backfill stays stopped. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
@@ -158,6 +160,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   if (state.done) return {...out, state};
   state.skipped ||= [];
   state.unread ||= {window: '', stops: 0};
+  state.failing ||= {};
   if (state.bureaus.join(',') !== sources.map((s) => s.id).join(',')) throw new Error('The bureau list changed since the backfill began; see the README before going on.');
   const wait = waitAfterStop(state.stopped);
   const left = state.stopped && !(retry && wait !== Infinity) ? wait - (started - Date.parse(state.stopped.at)) : 0;
@@ -292,6 +295,9 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       }
       // Every list is past the day: write it.
       const take = state.pending.filter((p) => p.date >= day);
+      // Counted before any article is read: a stop here costs no requests.
+      const late = take.filter((p) => p.date > day).length;
+      if (late > LATE_LIMIT) throw new Error(`${late} rows of ${day} came after their own day was written; a list is being read again`);
       const rows = [];
       // Whether each article was read, added to the window once the day is written.
       let marks = '';
@@ -309,8 +315,18 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
             html = await search.get(p.url, {article: true});
             row = await articleRow(html, p, source, now());
           } catch (e) {
-            if (!(e instanceof Final)) throw e;
-            row = {...base, status: `http-${e.status}`, ...(e.location ? {location: e.location} : {})};
+            if (e instanceof Final) row = {...base, status: `http-${e.status}`, ...(e.location ? {location: e.location} : {})};
+            else {
+              // An article that fails (5xx, no answer) in FAIL_RUNS runs while
+              // its bureau's list reads is stored as unreachable, so that one
+              // page does not hold the whole backfill.
+              const runs = (state.failing[p.url] || 0) + 1;
+              if (!(runs >= FAIL_RUNS && !(e instanceof Refused) && (await listStillReads(source)))) {
+                state.failing[p.url] = runs;
+                throw e;
+              }
+              row = {...base, status: 'unreachable', error: String(e?.message || e).slice(0, 300)};
+            }
           }
           // A page that is gone stays gone; any other 3xx or 4xx, or a page
           // that is not an article, may be the site turning the reader away.
@@ -328,8 +344,6 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         row.readAt = new Date(now()).toISOString();
         rows.push(row);
       }
-      const late = rows.filter((r) => r.late).length;
-      if (late > LATE_LIMIT) throw new Error(`${late} rows of ${day} came after their own day was written; a list is being read again`);
       // Only a full checkout has the day files; the workflow's stage step is
       // what keeps the branch append only.
       const file = path.join(dir, dayPath(day));
@@ -339,7 +353,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       const by = {}, status = {};
       for (const r of rows) { by[r.bureau] = (by[r.bureau] || 0) + 1; status[r.status] = (status[r.status] || 0) + 1; }
       state.days[day] = {rows: rows.length, by, status, ...(late ? {late} : {})};
-      for (const p of take) state.recent[p.url] = day;
+      for (const p of take) { state.recent[p.url] = day; delete state.failing[p.url]; }
       const keep = addDays(day, RECENT_DAYS);
       for (const [u, d] of Object.entries(state.recent)) if (d > keep) delete state.recent[u];
       state.pending = state.pending.filter((p) => p.date < day);

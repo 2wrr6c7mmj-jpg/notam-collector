@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {bureaus, listSize, listRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
-import {backfill, client, readState, waitAfterStop, MAX_STOPS, MAX_BACK, LATE_LIMIT} from '../history/cn-backfill.mjs';
+import {bureaus, listSize, listRows, templateRows, articleRow, articleRedirect, dayPath, unpackDay, pageUrl, BUREAU_IDS} from '../history/cn-msa.mjs';
+import {backfill, client, readState, waitAfterStop, MAX_STOPS, MAX_BACK, LATE_LIMIT, FAIL_RUNS} from '../history/cn-backfill.mjs';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/cn-msa/${name}`, import.meta.url), 'utf8');
 const SH = bureaus().find((b) => b.id === 'sh');
@@ -673,10 +673,42 @@ test('more rows than LATE_LIMIT turning up after their day was written stop the 
   const rows = [row('a3', '2024-12-03', 3), row('a2', '2024-12-02', 2)]
     .concat(Array.from({length: LATE_LIMIT + 1}, (_, i) => row(`x${i}`, '2024-12-03', i)))
     .concat([row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)]);
-  const {fetcher} = site({[SH.url]: rows}, {limit: 2});
+  const {fetcher, calls} = site({[SH.url]: rows}, {limit: 2});
   const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
   const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01'});
   assert.match(r.stopped, /^failed: 51 rows of 2024-12-02 came after their own day was written/);
+  // Stopped before reading any article of that day.
+  assert.ok(!calls.some((u) => /\/(x\d+|a2)\.html$/.test(u)));
   assert.deepEqual(ids(read(dir, '2024-12-03')), ['a3']);
   assert.equal(read(dir, '2024-12-02'), null);
+});
+
+test("a list page in the site's template whose titles have no warning words is read by the template", () => {
+  const html = fixture('sh-list-115.html');
+  assert.deepEqual(templateRows(html, SH.url), listRows(html, SH.url));
+  const bare = html.replace(/航警|航通|航行警告|航行通告|IN[ -]FORCE|TOWING|MILITARY|CANCEL/gi, '作业').replace(/\b(CN|CE|CS|TJ|LN|HB|SD|LYG|JS|SH|ZJ|FJ|GD|SZ|GX|HN)(\s*\d+\s*)\//gi, '$1$2-');
+  const rows = listRows(bare, SH.url);
+  assert.equal(rows.length, 20);
+  assert.deepEqual(rows.map((r) => [r.url, r.date]), listRows(html, SH.url).map((r) => [r.url, r.date]));
+  assert.throws(() => listRows(bare.replace(/main_list_li/g, 'x'), SH.url), /container is missing/);
+});
+
+test(`an article that fails in ${FAIL_RUNS} runs while the list reads is stored as unreachable and the backfill goes on`, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [row('a2', '2024-12-02', 2), row('bad', '2024-12-02', 9), row('a1', '2024-12-01', 1), row('a0', '2024-11-30', 0)];
+  const s = site({[SH.url]: rows}, {articles: {bad: 503}});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-02', from: '2024-12-01'};
+  for (let i = 1; i < FAIL_RUNS; i++) {
+    const r = await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+    assert.match(r.stopped, /^failed: .*bad\.html answered 503/);
+    assert.equal(r.state.failing[`https://www.msa.gov.cn/html/cnmsa/hxaq/article/2024/bad.html`], i);
+    assert.equal(read(dir, '2024-12-02'), null);
+  }
+  const r = await backfill({...opts, search: quiet(s.fetcher, clock), retry: true});
+  assert.equal(r.stopped, null);
+  assert.equal(r.state.done, true);
+  const day = read(dir, '2024-12-02');
+  assert.deepEqual(day.map((x) => [ids([x])[0], x.status]), [['a2', 'read'], ['bad', 'unreachable']]);
+  assert.deepEqual(r.state.failing, {});
 });

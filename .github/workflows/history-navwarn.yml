@@ -82,7 +82,7 @@ jobs:
           time), one JSON row per warning: the bureau, the article URL, the list's title
           and date, and the article's title, number, publication time and full text as
           the collector's parser reads them. A row whose body was not read says why in
-          status (no-body, parse-error, not-article, http-<code>, attachment), with the
+          status (no-body, parse-error, not-article, http-<code>, unreachable, attachment), with the
           page kept (html) or where a redirect pointed (location). A row marked late
           was listed after its day had been written. v1/state.json: the days read,
           their row counts by bureau and status, and where the next run goes on.
@@ -99,6 +99,7 @@ jobs:
             exit 1
           fi
       - name: Commit and push (append only)
+        id: commit
         if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -110,10 +111,23 @@ jobs:
           git config user.email "notam-collector@users.noreply.github.com"
           next=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("v1/state.json","utf8")).next || "")')
           git commit -q -m "Past China MSA warnings down to ${next}"
-          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:history-navwarn
+          for wait in 10 30 90 0; do
+            git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:history-navwarn && break
+            [ "$wait" = 0 ] && exit 1
+            echo "Push failed; trying again in ${wait} s."; sleep "$wait"
+          done
           echo "Pushed $(git rev-parse --short HEAD) to history-navwarn."
       - name: Start the next run
         if: ${{ success() && steps.read.outputs.more == 'true' && vars.NAVWARN_HISTORY != 'off' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/dispatches" -f ref=main
+      # The state is only saved by the commit, so a run that cannot commit
+      # would be read again by every scheduled run: switch the workflow off.
+      - name: Switch the workflow off when its days cannot be committed
+        if: ${{ failure() && (steps.stage.outcome == 'failure' || steps.commit.outcome == 'failure') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::The days read could not be committed to history-navwarn; the workflow is switched off until someone looks (enable it again in the Actions tab)."
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/history-navwarn.yml/disable"

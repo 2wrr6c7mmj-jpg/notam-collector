@@ -100,7 +100,18 @@ test('the history-navwarn job hands over while days are left, and its timeout co
   assert.ok(timeout <= 360);
   assert.match(text, /- name: Start the next run\n\s+if: \$\{\{ success\(\) && steps\.read\.outputs\.more == 'true' && vars\.NAVWARN_HISTORY != 'off' \}\}/);
   assert.match(text, /if: github\.ref == 'refs\/heads\/main' && vars\.NAVWARN_HISTORY != 'off'/);
-  assert.match(text, /- name: Commit and push \(append only\)\n\s+if: \$\{\{ !cancelled\(\) && steps\.stage\.outcome == 'success' \}\}\n/);
+  assert.match(text, /- name: Commit and push \(append only\)\n\s+id: commit\n\s+if: \$\{\{ !cancelled\(\) && steps\.stage\.outcome == 'success' \}\}\n/);
   assert.match(text, /group: navwarn-history\n\s+cancel-in-progress: false/);
   assert.match(text, /actions\/workflows\/history-navwarn\.yml\/dispatches/);
+});
+
+test('a run whose days cannot be committed switches the workflow off', () => {
+  const text = yml();
+  const at = text.indexOf('- name: Switch the workflow off when its days cannot be committed');
+  assert.ok(at > text.indexOf('- name: Commit and push (append only)'));
+  const step = text.slice(at);
+  assert.match(step, /if: \$\{\{ failure\(\) && \(steps\.stage\.outcome == 'failure' \|\| steps\.commit\.outcome == 'failure'\) \}\}/);
+  assert.match(step, /actions\/workflows\/history-navwarn\.yml\/disable/);
+  assert.match(text, /- name: Commit and push \(append only\)\n\s+id: commit\n/);
+  assert.match(text, /^\s+actions: write$/m);
 });
