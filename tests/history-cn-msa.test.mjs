@@ -528,3 +528,52 @@ test('the backfill ends once every list is read to its end and every row written
   assert.equal(r.state.next, '2024-11-19');
   assert.equal(Object.keys(r.state.days).length, 13);
 });
+
+test('a list that grows shorter than the page last read is read back to a known row, not ended', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  // Seven rows a day, 20 a page, 40 days: 14 pages and one more row.
+  const shRows = [];
+  for (const d of days('2025-01-01', '2025-02-09')) for (let i = 0; i < 7; i++) shRows.push(row(`k${d.replaceAll('-', '')}x${i}`, d, i));
+  shRows.push(row('old', '2024-12-30', 0));
+  const s = site({[SH.url]: shRows}, {limit: 20});
+  let down = true;
+  const fetcher = async (url, init) => (down && url.endsWith('index_12.jhtml') ? {status: 500, text: async () => ''} : s.fetcher(url, init));
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const opts = {dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-02-09', from: '2025-01-01'};
+  const first = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(first.state.lists.sh.page, 11);
+  const gone = shRows.splice(0, 100); // 181 rows left: 10 pages, fewer than the 11 read
+  down = false;
+  let r;
+  for (let i = 0; i < 10 && !(r?.state.done); i++) r = await backfill({...opts, search: quiet(fetcher, clock)});
+  assert.equal(r.state.done, true);
+  const all = days('2025-01-01', '2025-02-09').flatMap((d) => (read(dir, d) || []).map((x) => ({...x, day: d})));
+  for (const x of shRows.filter((x) => x.id !== 'old')) assert.ok(all.some((y) => y.url.endsWith(`/${x.id}.html`)), `${x.id} missing`);
+  assert.equal(all.length, shRows.length - 1 + gone.filter((g) => all.some((x) => x.url.endsWith(`/${g.id}.html`))).length);
+  assert.equal(new Set(all.map((x) => x.url)).size, all.length);
+  assert.ok(all.every((x) => !x.late && x.listDate === x.day));
+});
+
+test('rows removed above while the list is being read, within minutes, do not hide the rows that move up', async () => {
+  for (const removed of [1, 5, 20, 45]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+    const shRows = [];
+    for (const d of days('2025-01-01', '2025-01-20')) for (let i = 0; i < 7; i++) shRows.push(row(`k${d.replaceAll('-', '')}x${i}`, d, i));
+    shRows.push(row('old', '2024-12-30', 0));
+    const s = site({[SH.url]: shRows}, {limit: 20});
+    let gone = [];
+    const fetcher = async (url, init) => {
+      const res = await s.fetcher(url, init);
+      // Rows on top are taken off the list just after page 3 is read.
+      if (url.endsWith('index_3.jhtml') && !gone.length) gone = shRows.splice(0, removed);
+      return res;
+    };
+    const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+    const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2025-01-20', from: '2025-01-01'});
+    assert.equal(r.state.done, true);
+    const all = days('2025-01-01', '2025-01-20').flatMap((d) => (read(dir, d) || []).map((x) => ({...x, day: d})));
+    for (const x of shRows.filter((x) => x.id !== 'old')) assert.ok(all.some((y) => y.url.endsWith(`/${x.id}.html`)), `removed ${removed}: ${x.id} missing`);
+    assert.equal(new Set(all.map((x) => x.url)).size, all.length);
+    assert.ok(all.every((x) => !x.late && x.listDate === x.day), `removed ${removed}`);
+  }
+});

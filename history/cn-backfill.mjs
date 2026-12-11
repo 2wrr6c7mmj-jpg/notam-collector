@@ -216,18 +216,30 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           }
           fresh[source.id] = now();
           const size = listSize(html);
-          let rows;
-          try {
-            rows = listRows(html, source.url);
-          } catch (e) {
-            // Past the end of a list that has grown shorter.
-            if (size && n > size.pages) { list.finished = true; break; }
-            throw e;
+          // Past the end of a list that has grown shorter: rows were removed
+          // above, and rows not read yet may have moved up onto pages already
+          // read. Go to the list's last page and, from there, back to a known
+          // row, as for rows removed above.
+          if (size && n > size.pages && n > 1) {
+            backs[source.id] = (backs[source.id] || 0) + 1;
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
+            list.page = Math.max(1, Math.min(size.pages, n - 1));
+            delete fresh[source.id];
+            writeState(dir, state);
+            continue;
           }
-          if (!rows.length) {
-            if (size && n > size.pages) { list.finished = true; break; }
-            throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
+          // Fewer rows than when the page before was read: rows were removed
+          // above, and some may have moved up past that page. Read it again.
+          if (size && n === list.page + 1 && n > 1 && list.count && size.count < list.count) {
+            backs[source.id] = (backs[source.id] || 0) + 1;
+            if (backs[source.id] > MAX_BACK) throw new Error(`${source.id}: went back ${MAX_BACK} pages in a row without finding a row read before`);
+            list.count = size.count;
+            delete fresh[source.id];
+            writeState(dir, state);
+            continue;
           }
+          const rows = listRows(html, source.url);
+          if (!rows.length) throw new Error(`${source.id} page ${n}: no rows read on a page the list counts`);
           // A page read again whose rows are all older than any row read in the
           // list, none of them seen: rows were removed above it and some moved
           // up past it, so go back a page before going on. (Rows added on top
@@ -258,6 +270,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           if (dates.length && (!list.oldest || dates[0] < list.oldest)) list.oldest = dates[0];
           list.seen = [...new Set([...rows.map((r) => r.url), ...(list.seen || [])])].slice(0, SEEN_URLS);
           list.page = n;
+          if (size) list.count = size.count;
           backs[source.id] = 0;
           const oldest = dates[0];
           if ((oldest && oldest < state.from) || (size && n >= size.pages)) list.finished = true;
