@@ -1,0 +1,29 @@
+name: Probe past navigational warnings (read only)
+on:
+  push:
+    branches: ['probe/navwarn-history']
+permissions:
+  contents: write
+concurrency:
+  group: probe-navwarn
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: ${{ !contains(github.event.head_commit.message, '[result]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/navwarn-probe.mjs probe-result.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Commit the result to this probe branch
+        if: ${{ !cancelled() }}
+        run: |
+          set -e
+          mkdir -p probe && mv probe-result.json probe/navwarn-$(date -u +%Y%m%dT%H%M%SZ).json
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git add probe && git commit -q -m "[result] navigational warnings probe"
+          git push -q origin HEAD:probe/navwarn-history
