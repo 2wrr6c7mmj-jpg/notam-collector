@@ -216,7 +216,7 @@ test('the history job: first run starts the branch, later runs add day files onl
 
 test('the history job hands over only after a run that read days and left more', () => {
   const yml = readFileSync(path.join(ROOT, '.github/workflows/history.yml'), 'utf8');
-  assert.match(yml, /- name: Start the next run\n(?:\s+#.*\n)*\s+if: \$\{\{ success\(\) && steps\.read\.outputs\.more == 'true' && steps\.read\.outputs\.days != '0' && vars\.NOTAM_HISTORY != 'off' \}\}/);
+  assert.match(yml, /- name: Start the next run\n(?:\s+#.*\n)*\s+if: \$\{\{ success\(\) && steps\.read\.outputs\.more == 'true' && vars\.NOTAM_HISTORY != 'off' \}\}/);
   assert.match(yml, /if: github\.ref == 'refs\/heads\/main' && vars\.NOTAM_HISTORY != 'off'/);
   // A change the check refused is staged already: the commit runs only after the check passed.
   assert.match(yml, /- name: Stage, and stop unless every other change is a new day file\n\s+id: stage\n/);
