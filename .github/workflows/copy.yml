@@ -1,0 +1,36 @@
+name: Copy the replay-src artifact into this probe branch
+# The owner chose (2026-12-12) to put the replay-src artifact of run
+# 48878044894 on a public branch, so the private compiler can read it with git.
+# Each .ndjson file is gzipped. Nothing else is read or written.
+on:
+  push:
+    branches: ['probe/replay-src-copy']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: probe-replay-src-copy
+  cancel-in-progress: false
+jobs:
+  copy:
+    if: ${{ !contains(github.event.head_commit.message, '[result]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: replay-src
+          path: replay-src
+          run-id: '48878044894'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Gzip and commit
+        run: |
+          set -e
+          find replay-src -name '*.ndjson' -exec gzip -n -9 {} +
+          du -sh replay-src | tee -a "$GITHUB_STEP_SUMMARY"
+          find replay-src -type f | wc -l | tee -a "$GITHUB_STEP_SUMMARY"
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git add replay-src && git commit -q -m "[result] replay-src of run 48878044894"
+          git push -q origin HEAD:probe/replay-src-copy
