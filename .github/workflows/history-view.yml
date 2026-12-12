@@ -8,21 +8,20 @@ run-name: history-view-${{ github.event_name }}
 # format (history/replay-record.mjs, archive/store.mjs record()), oldest
 # first. A run records for 50 minutes, commits (only added files; the indexes
 # only gain rows, archive/append-check.mjs), and starts the next run while
-# points are left. GitHub drops most scheduled runs of this repository, so the
-# schedule only restarts a broken chain; without the history-compiled branch,
-# or with every point recorded, a run ends before taking history-compiled and
-# the history rows. A run refuses to start when the history branch is not
-# read to its end, or is not at the commit history-compiled was made from
-# (its v1/replay-src.json). It stops when an item is not in history-compiled
-# (the srcs are listed), when the rows give a NOTAMR or NOTAMC together with
+# points are left. Every point was recorded on 2026-12-12, so the schedule that
+# restarted a broken chain is taken out; runs now only start by hand. Without
+# the history-compiled branch, or with every point recorded, a run ends before
+# taking history-compiled and the history rows. A run refuses to start when
+# the history branch is not read to its end, or is not at the commit
+# history-compiled was made from (its v1/replay-src.json). It stops when an
+# item is not in history-compiled (the srcs are listed), when the rows give
+# a NOTAMR or NOTAMC together with
 # the notice it names, or when a point cannot be recorded: the points before
 # are pushed, the run fails, and no next run is started. Until it is fixed,
-# set NOTAM_HISTORY_VIEW to "off", or the schedule tries again (README).
+# set NOTAM_HISTORY_VIEW to "off" (README).
 # Stop: set the repository variable NOTAM_HISTORY_VIEW to "off" and cancel the
 # running run (README).
 on:
-  schedule:
-    - cron: '53 2-23/6 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -111,7 +110,7 @@ jobs:
             --view-latest "$VIEW_DIR/v1/latest.json" --output "$GITHUB_OUTPUT"
           left=$(sed -n 's/^left=//p' "$GITHUB_OUTPUT" | tail -n 1)
           if [ "$left" = 0 ]; then
-            echo "::notice::Every past point is recorded; nothing to do (the schedule can be taken out)."
+            echo "::notice::Every past point is recorded; nothing to do."
             echo "go=false" >> "$GITHUB_OUTPUT"
           else
             echo "go=true" >> "$GITHUB_OUTPUT"
@@ -181,8 +180,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/history-view.yml/dispatches" -f ref=main
       # After the points before the stop are pushed: the run fails, no next
-      # run is started. Until it is fixed, NOTAM_HISTORY_VIEW=off keeps the
-      # schedule from doing the same again (README).
+      # run is started. Until it is fixed, set NOTAM_HISTORY_VIEW to off
+      # (README).
       - name: Fail the run where the recording stopped
         if: steps.record.outputs.stopped == 'true'
         env:
