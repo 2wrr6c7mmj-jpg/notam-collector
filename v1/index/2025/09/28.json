@@ -1,0 +1,29 @@
+{
+ "points": [
+  {
+   "buildAt": "2025-09-28T01:00:00.000Z",
+   "sha256": "013baf74036f7569070ac359494972c923d3084eb1feb24cb0b24c74485f09a7",
+   "point": "points/2025/09/28/010000Z-013baf74036f7569.json"
+  },
+  {
+   "buildAt": "2025-09-28T03:00:00.000Z",
+   "sha256": "02fd3c812f6d84f4af92a66dd61a62c69392b18fb1dc1e7cf3a2af91aad76d7f",
+   "point": "points/2025/09/28/030000Z-02fd3c812f6d84f4.json"
+  },
+  {
+   "buildAt": "2025-09-28T05:00:00.000Z",
+   "sha256": "4c127109e6986a6827a76096e3df4de15a5f06daf094fe0648750469de552fb7",
+   "point": "points/2025/09/28/050000Z-4c127109e6986a68.json"
+  },
+  {
+   "buildAt": "2025-09-28T07:00:00.000Z",
+   "sha256": "6a2cdabe0aece7e1a31912a9fb06b40335e807ae5964302325e30a1621ac6003",
+   "point": "points/2025/09/28/070000Z-6a2cdabe0aece7e1.json"
+  },
+  {
+   "buildAt": "2025-09-28T09:00:00.000Z",
+   "sha256": "2ededc0ce95bbf69675c584053e4a98cb50e633bcb01521131ef83a8f2f01e24",
+   "point": "points/2025/09/28/090000Z-2ededc0ce95bbf69.json"
+  }
+ ]
+}
