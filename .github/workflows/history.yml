@@ -10,8 +10,8 @@ run-name: history-${{ github.event_name }}
 # minutes of that wait, then reads or hands over, so the chain goes on by
 # itself. After 8 stops in a row the backfill stays stopped (README). A manual
 # run with the input retry reads at once, within that wait. The end day was read
-# on 2026-12-12 (done), so the schedule that restarted a broken chain is taken
-# out; runs now only start by hand, and find nothing to do.
+# on 2026-12-11 (UTC; done), so the schedule that restarted a broken chain is
+# taken out; runs now only start by hand, and find nothing to do.
 # Stop: set the repository variable NOTAM_HISTORY to "off" and cancel the
 # running run, which may be sleeping and would read when it wakes (README).
 # Before a manual run with retry, cancel a sleeping run: GitHub cancels a
