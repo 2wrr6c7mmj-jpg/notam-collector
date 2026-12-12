@@ -1,0 +1,50 @@
+name: Probe NGA past broadcast warnings
+# Read-only probe: does the NGA MSI API return past (cancelled) HYDROPAC
+# warnings? msi.nga.mil resolves only now and then, so the job tries name
+# resolution every 30 s for up to 50 minutes, then sends at most 7 requests,
+# 5 s apart, and commits what came back to this branch.
+on: push
+permissions:
+  contents: write
+jobs:
+  probe:
+    if: ${{ !startsWith(github.event.head_commit.message, '[result]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the name to resolve, then read
+        run: |
+          set +e
+          mkdir -p out
+          ok=0
+          for i in $(seq 1 100); do
+            if getent hosts msi.nga.mil > /dev/null; then ok=1; break; fi
+            sleep 30
+          done
+          echo "resolved=$ok tries=$i at=$(date -u +%FT%TZ)" > out/summary.txt
+          [ "$ok" = 1 ] || exit 0
+          B='https://msi.nga.mil/api/publications/broadcast-warn'
+          n=0
+          for q in \
+            "navArea=P&status=active&output=json" \
+            "navArea=P&status=cancelled&output=json" \
+            "navArea=P&status=all&output=json" \
+            "navArea=P&msgYear=2024&output=json" \
+            "navArea=P&msgYear=2024&msgNumber=1500&output=json" \
+            "navArea=P&status=cancelled&msgYear=2025&output=json" \
+            "navArea=P&status=cancelled&issueDateStart=2025-01-01&issueDateEnd=2025-01-31&output=json"; do
+            n=$((n+1))
+            curl -sS --max-time 60 -A 'notam-archive' -H 'Accept: application/json' \
+              -D "out/$n.headers" -o "out/$n.body" -w "$n %{http_code} %{size_download} $q\n" "$B?$q" >> out/summary.txt 2>> out/errors.txt
+            head -c 400000 "out/$n.body" | gzip -9 > "out/$n.body.gz"; rm -f "out/$n.body"
+            sleep 5
+          done
+          cat out/summary.txt
+      - name: Commit the result
+        run: |
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git add out
+          git commit -q -m "[result] NGA past warnings probe"
+          git push -q origin HEAD:probe/nga-history
