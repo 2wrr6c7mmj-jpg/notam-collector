@@ -1,0 +1,64 @@
+{
+ "points": [
+  {
+   "buildAt": "2025-04-01T01:00:00.000Z",
+   "sha256": "61c292d0dca4392cafbee21d6933e62cc22720d2a12eee0a38a5c41e5cc17dcc",
+   "point": "points/2025/04/01/010000Z-61c292d0dca4392c.json"
+  },
+  {
+   "buildAt": "2025-04-01T03:00:00.000Z",
+   "sha256": "47c2701e81014829edb762e147e6b824c82a8307ae9ec60b45de5635ac4335b8",
+   "point": "points/2025/04/01/030000Z-47c2701e81014829.json"
+  },
+  {
+   "buildAt": "2025-04-01T05:00:00.000Z",
+   "sha256": "542f3d9efd11c014fcad301a2a70f76c844c1ebb397e809ab9d47d9c63784e9e",
+   "point": "points/2025/04/01/050000Z-542f3d9efd11c014.json"
+  },
+  {
+   "buildAt": "2025-04-01T07:00:00.000Z",
+   "sha256": "93b24438a6d223c461d1a9c0f44130a7208d316f9143f031cda84219f0973744",
+   "point": "points/2025/04/01/070000Z-93b24438a6d223c4.json"
+  },
+  {
+   "buildAt": "2025-04-01T09:00:00.000Z",
+   "sha256": "ff37e6ddf8e3eef95cbfea2ed4a6d7b59e9e2710a39a113b630a6a8b0827284a",
+   "point": "points/2025/04/01/090000Z-ff37e6ddf8e3eef9.json"
+  },
+  {
+   "buildAt": "2025-04-01T11:00:00.000Z",
+   "sha256": "32a0e1c98ec2d04f47eafb5d427449936c18886dc0fe647cb851350c0bb538d2",
+   "point": "points/2025/04/01/110000Z-32a0e1c98ec2d04f.json"
+  },
+  {
+   "buildAt": "2025-04-01T13:00:00.000Z",
+   "sha256": "911a54e2a55e396d99acf76366c71d93913318e296869d0ca1408a190ead5de6",
+   "point": "points/2025/04/01/130000Z-911a54e2a55e396d.json"
+  },
+  {
+   "buildAt": "2025-04-01T15:00:00.000Z",
+   "sha256": "8227431429c720d584835ef3c65ede1f88e5bcec1ea4575499107b8e07080665",
+   "point": "points/2025/04/01/150000Z-8227431429c720d5.json"
+  },
+  {
+   "buildAt": "2025-04-01T17:00:00.000Z",
+   "sha256": "e4c02441b9e38c3a6d29a551d76eea8226d631fce804ea5cc64c061790f75c84",
+   "point": "points/2025/04/01/170000Z-e4c02441b9e38c3a.json"
+  },
+  {
+   "buildAt": "2025-04-01T19:00:00.000Z",
+   "sha256": "df742595e0232ef07a585fcb1b65a8826c768fbd1bce57266786fef09b627846",
+   "point": "points/2025/04/01/190000Z-df742595e0232ef0.json"
+  },
+  {
+   "buildAt": "2025-04-01T21:00:00.000Z",
+   "sha256": "78c7a4ef4d4fb80b618bc3d56041a4e3ad9a3ff1683ea9f4ef14578331eee6b4",
+   "point": "points/2025/04/01/210000Z-78c7a4ef4d4fb80b.json"
+  },
+  {
+   "buildAt": "2025-04-01T23:00:00.000Z",
+   "sha256": "b094a940b6ff688fa91a940344092e9b7ef58418f5cecc6f11b4c71bc342d2ef",
+   "point": "points/2025/04/01/230000Z-b094a940b6ff688f.json"
+  }
+ ]
+}
