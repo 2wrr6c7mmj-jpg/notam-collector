@@ -1,0 +1,14 @@
+{
+ "points": [
+  {
+   "buildAt": "2026-03-29T01:00:00.000Z",
+   "sha256": "7361d5925a60d666d120eecdcab78003fe97d7168027d42d67608772db94365e",
+   "point": "points/2026/03/29/010000Z-7361d5925a60d666.json"
+  },
+  {
+   "buildAt": "2026-03-29T03:00:00.000Z",
+   "sha256": "be78e8abc0b15d0ae0f784861dffa49bbef50a78238d3cd7ed5d742f853657af",
+   "point": "points/2026/03/29/030000Z-be78e8abc0b15d0a.json"
+  }
+ ]
+}

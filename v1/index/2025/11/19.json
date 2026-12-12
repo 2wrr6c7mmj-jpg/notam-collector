@@ -1,0 +1,64 @@
+{
+ "points": [
+  {
+   "buildAt": "2025-11-19T01:00:00.000Z",
+   "sha256": "f618d248a139f9e871df985190fc621c1edd9523908eea3ead66640b2004468a",
+   "point": "points/2025/11/19/010000Z-f618d248a139f9e8.json"
+  },
+  {
+   "buildAt": "2025-11-19T03:00:00.000Z",
+   "sha256": "b504b0030b5c5f61612539d81c70e3b561c686bdef68279ef516f20a8fde2575",
+   "point": "points/2025/11/19/030000Z-b504b0030b5c5f61.json"
+  },
+  {
+   "buildAt": "2025-11-19T05:00:00.000Z",
+   "sha256": "7b969061b40e995084a50596a87f05a9240b1644500bf5f07db268345d18b0ac",
+   "point": "points/2025/11/19/050000Z-7b969061b40e9950.json"
+  },
+  {
+   "buildAt": "2025-11-19T07:00:00.000Z",
+   "sha256": "28371d12f8cb92d98df898acc7283d520973ebac92e3a9d048b312840c3f9d7b",
+   "point": "points/2025/11/19/070000Z-28371d12f8cb92d9.json"
+  },
+  {
+   "buildAt": "2025-11-19T09:00:00.000Z",
+   "sha256": "16c98973bc0bef37b41fad34253a63c6beb30d263ad79cd702e7bd23475446e8",
+   "point": "points/2025/11/19/090000Z-16c98973bc0bef37.json"
+  },
+  {
+   "buildAt": "2025-11-19T11:00:00.000Z",
+   "sha256": "a2d3a8cbb2c872d44403e4398bdaef18e4b7740f6bdd12902804b076590b3b26",
+   "point": "points/2025/11/19/110000Z-a2d3a8cbb2c872d4.json"
+  },
+  {
+   "buildAt": "2025-11-19T13:00:00.000Z",
+   "sha256": "16ed02305f9bf7f782b837ec89b4261f25b7bd6e294f3b7fe489fb1656085b29",
+   "point": "points/2025/11/19/130000Z-16ed02305f9bf7f7.json"
+  },
+  {
+   "buildAt": "2025-11-19T15:00:00.000Z",
+   "sha256": "b0bb75b7cd25ce258b95b388767ccf7c8a03c0d9f4afd89f9316ef78d20a2eec",
+   "point": "points/2025/11/19/150000Z-b0bb75b7cd25ce25.json"
+  },
+  {
+   "buildAt": "2025-11-19T17:00:00.000Z",
+   "sha256": "689fa055f1c724a53a0c7162563018667fefeec3e079c48839a8da998fd713bd",
+   "point": "points/2025/11/19/170000Z-689fa055f1c724a5.json"
+  },
+  {
+   "buildAt": "2025-11-19T19:00:00.000Z",
+   "sha256": "0ea2d02338021427ed7e17fcf5a803df267efda334c2d25ac775923bada69771",
+   "point": "points/2025/11/19/190000Z-0ea2d02338021427.json"
+  },
+  {
+   "buildAt": "2025-11-19T21:00:00.000Z",
+   "sha256": "e39a05f7d45c47c982963240c30536793723b2fab592e6a88b3c058809341e81",
+   "point": "points/2025/11/19/210000Z-e39a05f7d45c47c9.json"
+  },
+  {
+   "buildAt": "2025-11-19T23:00:00.000Z",
+   "sha256": "4338be3f764050702afe37db7575c3c2747240423d1d7e63072dab15fde9b67e",
+   "point": "points/2025/11/19/230000Z-4338be3f76405070.json"
+  }
+ ]
+}
