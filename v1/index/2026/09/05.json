@@ -1,0 +1,29 @@
+{
+ "points": [
+  {
+   "buildAt": "2026-09-05T01:00:00.000Z",
+   "sha256": "79c3455f4388d653cd44e2232288f5dd1a782ffa000b0ba4263073042e984c51",
+   "point": "points/2026/09/05/010000Z-79c3455f4388d653.json"
+  },
+  {
+   "buildAt": "2026-09-05T03:00:00.000Z",
+   "sha256": "942e5290a75d39577cf4574ebdd771c05d12745e252ac162c504015fca74f554",
+   "point": "points/2026/09/05/030000Z-942e5290a75d3957.json"
+  },
+  {
+   "buildAt": "2026-09-05T05:00:00.000Z",
+   "sha256": "eb1aff42e75e264c25fb137ea3e5fed3bec6af89da4b64e166a3ff0e46286e45",
+   "point": "points/2026/09/05/050000Z-eb1aff42e75e264c.json"
+  },
+  {
+   "buildAt": "2026-09-05T07:00:00.000Z",
+   "sha256": "de23e089b030f270ab823fda1da85b8856946a1f82340c07675ae11d3bcd1bf3",
+   "point": "points/2026/09/05/070000Z-de23e089b030f270.json"
+  },
+  {
+   "buildAt": "2026-09-05T09:00:00.000Z",
+   "sha256": "4d609b4d85d9f99b8b809f66f3897833c5dca937d6e6aca3826eff680d14a598",
+   "point": "points/2026/09/05/090000Z-4d609b4d85d9f99b.json"
+  }
+ ]
+}
