@@ -1,8 +1,8 @@
 name: Probe NGA past broadcast warnings
 # Read-only probe: does the NGA MSI API return past (cancelled) HYDROPAC
 # warnings? msi.nga.mil resolves only now and then, so the job tries name
-# resolution every 30 s for up to 50 minutes, then sends at most 7 requests,
-# 5 s apart, and commits what came back to this branch.
+# resolution every 30 s for up to 50 minutes, then sends one request for a
+# weekly Notice to Mariners PDF, and commits what came back to this branch.
 on: push
 permissions:
   contents: write
@@ -24,21 +24,10 @@ jobs:
           done
           echo "resolved=$ok tries=$i at=$(date -u +%FT%TZ)" > out/summary.txt
           [ "$ok" = 1 ] || exit 0
-          B='https://msi.nga.mil/api/publications/broadcast-warn'
-          n=0
-          for q in \
-            "navArea=P&status=active&output=json" \
-            "navArea=P&status=cancelled&output=json" \
-            "navArea=P&status=all&output=json" \
-            "navArea=P&msgYear=2024&output=json" \
-            "navArea=P&msgYear=2024&msgNumber=1500&output=json" \
-            "navArea=P&status=cancelled&msgYear=2025&output=json" \
-            "navArea=P&status=cancelled&issueDateStart=2025-01-01&issueDateEnd=2025-01-31&output=json"; do
-            n=$((n+1))
-            curl -sS --max-time 60 -A 'notam-archive' -H 'Accept: application/json' \
-              -D "out/$n.headers" -o "out/$n.body" -w "$n %{http_code} %{size_download} $q\n" "$B?$q" >> out/summary.txt 2>> out/errors.txt
-            head -c 400000 "out/$n.body" | gzip -9 > "out/$n.body.gz"; rm -f "out/$n.body"
-            sleep 5
+          for f in UNTM_202611_NtM_11-2026.pdf; do
+            curl -sS --max-time 120 -A 'notam-archive' -o "out/$f" -w "%{http_code} %{size_download} $f\n" "https://msi.nga.mil/apology_objects/$f" >> out/summary.txt 2>> out/errors.txt
+            (command -v pdftotext >/dev/null || sudo apt-get install -y -qq poppler-utils >/dev/null)
+            pdftotext -layout "out/$f" "out/$f.txt"; gzip -9 "out/$f.txt"; rm -f "out/$f"
           done
           cat out/summary.txt
       - name: Commit the result
