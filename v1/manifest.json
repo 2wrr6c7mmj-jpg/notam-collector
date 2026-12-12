@@ -1,7 +1,7 @@
 {
  "schema": "notam-similar-1",
  "rowVersion": 1,
- "builtAt": "2026-12-12T10:04:53.703Z",
+ "builtAt": "2026-12-12T16:25:09.294Z",
  "frozenBefore": "2026-12-01T00:00:00.000Z",
  "layers": {
   "fine": {
@@ -21,7 +21,7 @@
  "collector": "7d0c5e4cef03b79fa9b7bee274293fd2a1ac8b56",
  "sources": {
   "archive": {
-   "latest": "2026-12-12T09:14:32.394Z",
+   "latest": "2026-12-12T15:14:34.139Z",
    "monthsWritten": []
   },
   "compiled": {
@@ -29,28 +29,28 @@
    "compilerRevision": "e941de139bd1dd399b98fbe80138ef115ee1886db955544018b18b4e19f764a9"
   },
   "navwarn": {
-   "next": "2026-04-24",
+   "next": "2025-12-01",
    "done": false
   }
  },
  "domains": {
   "aviation": {
-   "rows": 115853,
+   "rows": 115862,
    "cells": 2634,
-   "live": 1354,
+   "live": 1365,
    "liveCells": 589,
-   "changedCells": 3223,
+   "changedCells": 21,
    "oldest": "2004-11-08T00:08:00.000Z",
-   "newest": "2026-12-12T08:36:00.000Z"
+   "newest": "2026-12-12T13:13:00.000Z"
   },
   "maritime": {
-   "rows": 5643,
-   "cells": 430,
-   "live": 289,
-   "liveCells": 190,
-   "changedCells": 620,
+   "rows": 7570,
+   "cells": 454,
+   "live": 294,
+   "liveCells": 192,
+   "changedCells": 196,
    "oldest": "2019-03-07T12:00:00.000Z",
-   "newest": "2026-12-12T08:23:00.000Z"
+   "newest": "2026-12-12T12:48:00.000Z"
   }
  }
 }
