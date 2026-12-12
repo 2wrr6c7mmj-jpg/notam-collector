@@ -6,6 +6,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync, chmodSync, readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {gzipSync} from 'node:zlib';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'wb-'));
@@ -488,4 +489,41 @@ test('the history-view job hands over while points are left, can be stopped, and
     assert.notEqual(group, 'notam-history-view');
   }
   assert.match(yml, /--collector "\$GITHUB_SHA"/);
+});
+
+// similar.yml builds the similar-warnings index into the similar branch:
+// the first run starts it, a scheduled run soon after does nothing, and a
+// run that changes no row commits nothing.
+test('the similar job: first run starts the branch, a scheduled run within 20 hours ends at once, an unchanged build commits nothing', () => {
+  const day = JSON.stringify({status: 'read', kind: 'notice', bureau: '上海海事局', url: 'https://www.msa.gov.cn/x/1.html', title: '实弹射击 — 沪航警1/26', publication: {date: '2026-03-01'}, text: '在30-30.00N 122-30.00E、30-30.00N 123-00.00E、31-00.00N 123-00.00E连线范围内实弹射击。'}) + '\n';
+  const {base, bare} = remote({'history-navwarn': {'v1/state.json': '{"next":"2026-02-28","done":false}', 'v1/china-msa/2026/03/01.ndjson.gz': gzipSync(day)}, 'claude/similar': {'README.md': 'not it'}});
+  const steps = ['Check out the similar branch', 'Check out the branches read', 'Build the index', 'Commit and push'].map(n => stepScript('similar.yml', n));
+  const runAll = (event) => {
+    const temp = tmp(), output = path.join(temp, 'output');
+    writeFileSync(output, '');
+    const out = {};
+    let env = {};
+    for (const [i, script] of steps.entries()) {
+      const r = runStep(script, {base, cwd: ROOT, extraEnv: {RUNNER_TEMP: temp, GITHUB_OUTPUT: output, GITHUB_SHA: 'abc', EVENT: event, ARGS: out.args || '', ...env}});
+      assert.equal(r.status, 0, `${i}: ${r.stderr}${r.stdout}`);
+      env = {...env, ...r.env};
+      Object.assign(out, Object.fromEntries(readFileSync(output, 'utf8').split('\n').filter(Boolean).map(l => l.split(/=(.*)/s).slice(0, 2))));
+      if (i === 0 && out.go === 'false') return {out, stdout: r.stdout};
+      if (i === 3) out.stdout = r.stdout;
+    }
+    return {out};
+  };
+  const first = runAll('workflow_dispatch');
+  assert.match(first.out.args, /--navwarn /);
+  assert.doesNotMatch(first.out.args, /--compiled|--archive/);
+  const manifest = JSON.parse(git(bare, 'show', 'refs/heads/similar:v1/manifest.json'));
+  assert.equal(manifest.domains.maritime.rows, 1);
+  assert.match(git(bare, 'show', 'refs/heads/similar:README.md'), /similar-warnings index/);
+  assert.equal(git(bare, 'ls-tree', '-r', '--name-only', 'refs/heads/similar').split('\n').filter(f => f.startsWith('v1/maritime/fine/')).length, 1);
+  const head = git(bare, 'rev-parse', 'refs/heads/similar').trim();
+  const soon = runAll('schedule');
+  assert.equal(soon.out.go, 'false');
+  const again = runAll('workflow_dispatch');
+  assert.match(again.out.stdout, /nothing to commit/);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/similar').trim(), head);
 });

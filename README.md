@@ -314,6 +314,31 @@ node archive/rebuild.mjs --dir /tmp/view --all --check
 
 コミットの前に、日のファイルが新しいファイルだけで、ほかに変わったのが `v1/state.json` と `README.md` だけであることを確かめます。画面に出す形への変換は notam-auto-update の側で行います。局の一覧が変わったら、続きは読まずに止まります（`state.bureaus` と照らす）。
 
+## 似た過去の警告の索引（`similar` ブランチ）
+
+NOTAM Watch で警告を開いたときに、同じ区域・同じ種類の過去の警告を並べるための索引です（`.github/workflows/similar.yml`、`history/similar-build.mjs`・`history/similar.mjs`）。地図に区域のある過去の警告を 1 件 1 行の小さな行にし、区域が掛かる格子のマスごとに置きます。画面は開いた警告のマスだけを読み、そこで区域の重なりと種類を比べます。
+
+| 項目 | 内容 |
+| --- | --- |
+| 元 | `history-compiled`（過去の航空の通報）、`history-navwarn`（過去の中国海事局の航行警告。本文から区域を読む）、`archive`（公開データの記録。航空と海の警告）。無い枝はその分を抜いて作る |
+| 行 | 番号・出た時刻（`a`、秒）・有効の始めと終わり・目的・Q コード（航空）・置き換えた番号（NOTAMR）・題名・本文の始め 240 字・元のページ（海）・区域（0.001 度に丸め、多角形は 40 点まで）・区域の外枠。目的が「その他」の航空の通報、取り消し、NOTAMC、区域の無いもの、外枠が 20 度を超えるもの、180 度をまたぐものは入れない。発表時刻の無い海の警告（台湾など）は、記録に初めて載った時刻（有効の始めのほうが早ければそれ）を出た時刻にする。中国の航行警告の英語の写し（SH28/26 など）は、同じ局が 3 日以内に同じ区域で出した中国語の警告があれば除く |
+| マス | 外枠が 3 度以下は 1 度のマス（`fine`）、1.5 度以上は 5 度のマス（`wide`）。マスの名は南西の角（`緯度_経度`、整数）。外枠が北や東の辺で触れるだけのマスには入れない |
+| 実行 | 1 日 1 回。GitHub がこのリポジトリの定期実行を多く落とすので、定期実行は 4 時間おき（29 分）に置き、前の作成から 20 時間たっていなければ何もせずに終わる。手で起動すると必ず作る。行が変わらなければコミットしない。枝は前のコミットの上に足していく（force push しない） |
+| 止めるとき | リポジトリの変数 `NOTAM_SIMILAR` を `off` にする |
+
+| パス | 中身 |
+| --- | --- |
+| `v1/manifest.json` | 形式（`schema`・`rowVersion`）、作った時刻、マスと今月の境（`frozenBefore`、UTC の月の初め）、マスの大きさ、パスの形、元の枝の状態、種類ごとの行数・マスの数・最も古い行と新しい行 |
+| `v1/{aviation,maritime}/{fine,wide}/緯度_経度.json.gz` | 今月より前に出た警告の行（`{v, rows}`、新しい順）。月が変わるか、過去の元に行が増えたときだけ変わる |
+| `v1/{aviation,maritime}/live/{fine,wide}/緯度_経度.json.gz` | 今月に出た警告の行。新しい警告の入ったマスだけが毎日書き換わる |
+| `v1/src/archive/YYYY-MM.ndjson.gz` | 終わった月の `archive` の時点から作った行。月が終わってから一度だけ作り、次からは組み立て直さない（行の形 `rowVersion` が変われば作り直す） |
+
+```sh
+# 手元で作る（各枝のクローンを渡す）
+node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/similar-build.mjs \
+  --out ../similar --compiled ../history-compiled --navwarn ../history-navwarn --archive ../archive
+```
+
 ## 公開データの採点（`quality` ブランチ）
 
 1 日 1 回、公開中のスナップショットを採点し、`quality` ブランチに書きます（`.github/workflows/quality.yml`、`quality/run.mjs`）。正解の要らない確かめで、外れは「候補」です。画面には出さず、採点が失敗しても公開は止まりません。
