@@ -5993,7 +5993,7 @@
  "skipped": [],
  "unread": {
   "window": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
-  "stops": 1
+  "stops": 2
  },
  "days": {
   "2026-12-03": {
@@ -37996,12 +37996,13 @@
  },
  "done": false,
  "stopped": {
-  "at": "2026-12-15T23:39:33.443Z",
+  "at": "2026-12-16T02:42:03.961Z",
   "reason": "failed: 20 of the last 40 articles were not read (day 2021-05-24, at https://www.msa.gov.cn/html/cnmsa/hxaq/article/2021/4befa397654346569b084f4fe0c68308.html, no-body); the parser or the site needs a look",
   "refused": false,
   "retryNow": false,
   "unread": true,
-  "count": 1
+  "person": true,
+  "count": 2
  },
  "updatedAt": "2026-12-15T23:36:58.421Z",
  "failing": {},
