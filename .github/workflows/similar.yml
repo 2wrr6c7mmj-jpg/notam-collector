@@ -1,0 +1,118 @@
+name: Build the similar-warnings index
+run-name: similar-${{ github.event_name }}
+# The similar-warnings index for NOTAM Watch (README "Similar past warnings"):
+# rows of the past warnings that have an area, from history-compiled (past
+# aviation items), history-navwarn (past China MSA warnings) and archive (the
+# published snapshots), kept by grid cells in the `similar` branch
+# (history/similar-build.mjs). Once a day: GitHub drops most scheduled runs of
+# this repository, so the schedule runs every 4 hours and a scheduled run ends
+# at once when the index was built less than 20 hours before. A run by hand
+# always builds. The branch is a new commit on top of the last (no force
+# push); a run that changes nothing commits nothing.
+# Stop: set the repository variable NOTAM_SIMILAR to "off" (README).
+on:
+  schedule:
+    - cron: '29 1-23/4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: notam-similar
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && vars.NOTAM_SIMILAR != 'off'
+    runs-on: ubuntu-24.04
+    # About 2 minutes of building, the checkouts and the push.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check out the similar branch
+        id: out
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          dir="$RUNNER_TEMP/similar"
+          found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" similar || found=$?
+          if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+          if [ "$found" = 0 ]; then
+            git clone -q --depth 1 --branch similar --single-branch "$url" "$dir"
+            built=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).builtAt||"")}catch{console.log("")}' "$dir/v1/manifest.json")
+            if [ "$EVENT" = schedule ] && [ -n "$built" ] && [ $(( $(date -u +%s) - $(date -u -d "$built" +%s) )) -lt 72000 ]; then
+              echo "::notice::Built at ${built}, less than 20 hours ago; nothing to do."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            echo "No similar branch yet; this run starts it."
+            git init -q -b similar "$dir"
+          fi
+          echo "SIMILAR_DIR=$dir" >> "$GITHUB_ENV"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      # A source branch that is missing is left out (its rows come once it exists).
+      - name: Check out the branches read
+        id: inputs
+        if: steps.out.outputs.go == 'true'
+        run: |
+          set -e
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
+          args=""
+          for pair in history-compiled:compiled history-navwarn:navwarn archive:archive; do
+            branch=${pair%%:*}; flag=${pair##*:}
+            found=0; "$GITHUB_WORKSPACE/tools/has-branch.sh" "$url" "$branch" || found=$?
+            if [ "$found" = 2 ]; then echo "::error::Cannot list the repository's branches."; exit 1; fi
+            if [ "$found" = 1 ]; then echo "::warning::No ${branch} branch; its rows are left out."; continue; fi
+            git clone -q --depth 1 --branch "$branch" --single-branch "$url" "$RUNNER_TEMP/$flag"
+            args="$args --$flag $RUNNER_TEMP/$flag"
+          done
+          if [ -z "$args" ]; then echo "::error::None of the branches read is there."; exit 1; fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+      - name: Install dependencies
+        if: steps.out.outputs.go == 'true'
+        run: npm install --no-audit --no-fund --no-package-lock --ignore-scripts
+      - name: Test the index code
+        if: steps.out.outputs.go == 'true'
+        env:
+          NODE_OPTIONS: --no-warnings --experimental-transform-types --import ./runtime/register.mjs
+        run: node --test tests/similar.test.mjs
+      - name: Build the index
+        if: steps.out.outputs.go == 'true'
+        env:
+          ARGS: ${{ steps.inputs.outputs.args }}
+        run: |
+          node --no-warnings --experimental-transform-types --import ./runtime/register.mjs history/similar-build.mjs \
+            --out "$SIMILAR_DIR" $ARGS --collector "$GITHUB_SHA" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Commit and push
+        if: steps.out.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          cd "$SIMILAR_DIR"
+          cp "$GITHUB_WORKSPACE/history/similar-branch-README.md" README.md
+          git add -A
+          # The manifest's time changes every run; commit when anything else did.
+          if [ -z "$(git diff --cached --name-only | grep -v '^v1/manifest.json$')" ] && git rev-parse -q --verify HEAD >/dev/null; then
+            echo "::notice::No row changed; nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat | tail -n 3
+          git config user.name "notam-collector"
+          git config user.email "notam-collector@users.noreply.github.com"
+          git commit -q -m "Similar-warnings index $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4; do
+            if git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:similar; then
+              echo "Pushed $(git rev-parse --short HEAD) to similar."
+              exit 0
+            fi
+            sleep $((i * 15))
+          done
+          echo "::error::Could not push the similar branch."
+          exit 1

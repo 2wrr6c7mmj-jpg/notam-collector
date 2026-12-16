@@ -46,9 +46,10 @@ export const STATE_PATH = 'v1/state.json';
  * in a row up to 24 h; at least 24 h after a refusal. After MAX_STOPS stops
  * in a row the backfill stays stopped until `state.stopped` is removed by
  * hand. A run that read days and then failed (not refused) may be retried at
- * once, by the next run it starts. A run started by the schedule measures
- * the wait with SLACK_MS to spare, so the 3-hourly schedule does not add a
- * whole period to it; a run in a chain sleeps the whole wait. */
+ * once, by the next run it starts. A run without a wait to sleep through
+ * (no --wait-max; the schedule used to start such runs, until it was taken
+ * out) measures the wait with SLACK_MS to spare; a run in a chain sleeps the
+ * whole wait. */
 export const BACKOFF_MS = 3 * 3600000;
 export const MAX_BACKOFF_MS = 24 * 3600000;
 export const MAX_STOPS = 8;
@@ -182,7 +183,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   // With waitMaxMs (a chain of runs that start each other): a run within the
   // wait after a stop sleeps up to waitMaxMs and then reads, and every run
   // hands over to the next unless the backfill is done or stopped for good,
-  // so the chain does not depend on the schedule, which GitHub often drops.
+  // so the chain goes on by itself (the backup schedule is taken out).
   const chain = waitMaxMs > 0;
   const groups = groupsOf(codes);
   const probeGroup = groups.findIndex((g) => g.includes(PROBE_CODE));

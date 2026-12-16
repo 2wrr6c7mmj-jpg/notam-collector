@@ -7,19 +7,16 @@ run-name: history-${{ github.event_name }}
 # history branch (append only), and starts the next run while days remain.
 # After a stop (the source refused or kept failing) the backfill waits 3 h,
 # doubling to 24 h (24 h after a refusal): a run sleeps through up to 270
-# minutes of that wait, then reads or hands over, so the chain goes on without
-# the schedule (GitHub drops most scheduled runs of this repository; none of
-# this workflow's started on 2026-12-11). The schedule restarts the chain when
-# it breaks. After 8 stops in a row the backfill stays stopped (README). A manual run with
-# the input retry reads at once, within that wait. Once the end day
-# is read, runs find nothing to do; the schedule can then be removed.
+# minutes of that wait, then reads or hands over, so the chain goes on by
+# itself. After 8 stops in a row the backfill stays stopped (README). A manual
+# run with the input retry reads at once, within that wait. The end day was read
+# on 2026-12-11 (UTC; done), so the schedule that restarted a broken chain is
+# taken out; runs now only start by hand, and find nothing to do.
 # Stop: set the repository variable NOTAM_HISTORY to "off" and cancel the
 # running run, which may be sleeping and would read when it wakes (README).
 # Before a manual run with retry, cancel a sleeping run: GitHub cancels a
 # pending run when the running one starts the next.
 on:
-  schedule:
-    - cron: '17 1-23/3 * * *'
   workflow_dispatch:
     inputs:
       retry:
