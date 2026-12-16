@@ -1539,8 +1539,11 @@ test('a real article page the site serves with an empty body (Tianjin 津航警0
   const r = await articleRow(fixture('tj-empty-article.html'), {url: 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2021/0a476eeb6ea349659c81e6afa3914079.html', title: '设备装船施工作业——津航警0089', date: '2021-05-24', raw: '2021-05-24'}, TJ);
   assert.equal(r.status, 'empty');
   assert.equal(r.title, '设备装船施工作业——津航警0089');
-  assert.equal(r.ownId, '津航警0089');
+  assert.equal(r.docNo, '津航警0089');
+  assert.equal(r.ownId, undefined);
   assert.equal(r.publication.raw, '2021-05-24 11:33');
+  assert.equal(r.publication.date, '2021-05-24');
+  assert.equal(r.publication.precision, 'minute');
   assert.match(r.summary, /^天津港，定于5月25日0800时至1900时，由“秦航工206”轮在天津港汇盛码头N35泊位前沿150米水域范围内进行设备装船施工作业。希各航船注意。$/);
   assert.equal(r.text, undefined);
 });
@@ -1551,7 +1554,7 @@ test('a body element with only a picture or a link, or no body element at all, i
   const page = (inner) => `<html>${head}<body><div class="text" id="ch_p"><!-- c -->${inner}<div class="foot_but"><a href="javascript:;">收藏</a></div></div></body></html>`;
   assert.equal((await articleRow(page('  &nbsp; <p> </p>'), listed, SH)).status, 'empty');
   assert.equal((await articleRow(page('<p><img src="/a.png"></p>'), listed, SH)).status, 'no-body');
-  assert.notEqual((await articleRow(page('<a href="/a.pdf"></a>'), listed, SH)).status, 'empty');
+  assert.equal((await articleRow(page('<a href="/a.pdf"></a>'), listed, SH)).status, 'no-body');
   assert.equal((await articleRow(`<html>${head}<body></body></html>`, listed, SH)).status, 'no-body');
 });
 
@@ -1594,4 +1597,22 @@ test('pages served empty while the last article read no longer reads either coun
   assert.match(r.stopped, new RegExp(`^failed: ${UNREAD_LIMIT} of the last \\d+ articles were not read \\(day 2024-12-02, .*, empty\\)`));
   assert.equal(read(dir, '2024-12-02'), null);
   assert.ok(read(dir, '2024-12-03'));
+});
+
+test('a failed fetch of the last article read settles nothing: the next page served empty checks it again', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 10; i++) rows.push(row(`n${i}`, '2024-12-03', i));
+  for (let i = 0; i < 30; i++) rows.push(row(`e${i}`, '2024-12-02', 20 + i));
+  rows.push(row('o1', '2024-12-01', 50), row('old', '2024-11-30', 0));
+  const articles = Object.fromEntries(rows.filter((x) => x.id.startsWith('e')).map((x) => [x.id, emptyArticle(x.date, x.title)]));
+  let n9 = 0;
+  articles.n9 = () => (++n9 === 2 ? {status: 503, body: ''} : {status: 200, body: '<html><head><meta name="PubDate" content="2024-12-03 10:00"></head><body><div class="ch_p">n9，东海，希各航船注意。</div></body></html>'});
+  const {fetcher, calls} = site({[SH.url]: rows}, {limit: 20, articles});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01', search: quiet(fetcher, clock)});
+  assert.equal(r.stopped, null);
+  assert.equal(read(dir, '2024-12-02').length, 30);
+  assert.ok(!r.state.unread.window.includes('x'));
+  assert.equal(calls.filter((u) => u.endsWith('/n9.html')).length, 3);
 });

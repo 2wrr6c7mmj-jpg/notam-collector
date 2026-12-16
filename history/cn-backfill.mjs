@@ -244,16 +244,26 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   }
   // Whether articles in general still read: the last article read is read
   // again. Without one, nothing shows that the failure is a single page's.
-  async function articlesStillRead() {
+  // Whether the last article read still reads in full: true or false, or
+  // null when its page could not be fetched (a 5xx, no answer).
+  async function lastReadReads() {
     const last = state.lastRead;
     if (!last) return false;
+    let html;
     try {
-      const html = await search.get(last.url, {article: true});
-      return (await articleRow(html, last, sources.find((s) => s.id === last.bureau) || sources[0], now())).status === 'read';
+      html = await search.get(last.url, {article: true});
     } catch (e) {
       if (e instanceof Refused) throw e;
+      return e instanceof Final ? false : null;
+    }
+    try {
+      return (await articleRow(html, last, sources.find((s) => s.id === last.bureau) || sources[0], now())).status === 'read';
+    } catch {
       return false;
     }
+  }
+  async function articlesStillRead() {
+    return (await lastReadReads()) === true;
   }
   try {
     const pass = state.unread.passDay;
@@ -405,9 +415,15 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       // A page the site serves with an empty body (status empty) is no
       // failure of the reader as long as the last article read still reads
       // in full: checked once a day, at the first such page; it counts
-      // neither way then (e), and as not read otherwise.
-      let emptyOk = null;
-      const checkEmpty = async (row) => { if (row.status === 'empty' && emptyOk === null) emptyOk = await articlesStillRead(); };
+      // neither way then (e), and as not read otherwise. A fetch of the last
+      // article that fails (5xx, no answer) settles nothing: the next empty
+      // page checks again, three times a day at most.
+      let emptyOk = null, emptyTries = 0;
+      const checkEmpty = async (row) => {
+        if (row.status !== 'empty' || emptyOk !== null || emptyTries >= 3) return;
+        emptyTries++;
+        emptyOk = await lastReadReads();
+      };
       const mark = (row) => (row.status === 'read' ? 'r' : row.status === 'empty' && emptyOk ? 'e' : passDay ? '.' : 'x');
       let marks = '';
       // The first failure of an article this day, and failures in a row: the

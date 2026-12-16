@@ -177,7 +177,7 @@ export function emptyPage(html) {
   const text = entities(body.replace(/<[^>]*>/g, ' ')).replace(/[\s\u3000\u00a0]+/g, '');
   if (text) return null;
   const own = String(html).replace(/<!--[\s\S]*?-->/g, '').match(/文号：\s*([^<]*?)\s*</);
-  return {title: meta(html, 'ArticleTitle'), ownId: own?.[1] || null, published: meta(html, 'PubDate'), summary: meta(html, 'Description') || null};
+  return {title: meta(html, 'ArticleTitle'), docNo: own?.[1] || null, published: meta(html, 'PubDate'), summary: meta(html, 'Description') || null};
 }
 
 /**
@@ -200,7 +200,7 @@ export async function articleRow(html, listed, source, now = Date.now()) {
   }
   if (!n) {
     const e = emptyPage(html);
-    if (e) return {...base, status: 'empty', title: e.title, ownId: e.ownId, publication: e.published ? {raw: e.published} : null, summary: e.summary};
+    if (e) return {...base, status: 'empty', title: e.title, docNo: e.docNo, publication: e.published ? publicationEvidence(e.published, 'meta-pubdate') || {raw: e.published} : null, summary: e.summary};
     return {...base, status: articleMarks(html) ? 'no-body' : 'not-article'};
   }
   const c = n.chinaFirstPage;
