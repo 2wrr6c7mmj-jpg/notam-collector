@@ -108,12 +108,11 @@ export const articleMarks = (html) => [...String(html).matchAll(/<meta\b[^>]*>/g
 const BODY_START = /<(div|article)\b[^>]*(?:class|id)\s*=\s*["'](?:ch_p|zjy_main|article|article-content|article_content|TRS_Editor|TRS_UEDITOR|view|Custom_UnionStyle|content-body|art-content|zoom|zoomcon|detail-content)(?:\s[^"']*)?["'][^>]*>/gi;
 
 /**
- * The links and pictures in an article's body (attachments, area charts),
- * which its text loses: the body the collector's parser reads (the first
- * such element, closed, without the page's foot), each address resolved
- * against the page, without its fragment, once.
+ * The body of an article as the collector's parser reads it: the inside of
+ * the first body element (ch_p and the like), closed, without the page's foot
+ * (the buttons under it). null when the page has no such element.
  */
-export function bodyLinks(html, url) {
+export function articleBody(html) {
   html = String(html).replace(/<!--[\s\S]*?-->/g, '');
   const start = new RegExp(BODY_START.source, 'gi');
   let m;
@@ -124,26 +123,69 @@ export function bodyLinks(html, url) {
     while ((t = tokens.exec(html))) {
       depth += /^<\//.test(t[0]) ? -1 : 1;
       if (depth) continue;
-      const body = html.slice(start.lastIndex, t.index).replace(/<div\b[^>]*class=["']foot_but["'][^>]*>[\s\S]*/i, '');
-      const out = [];
-      for (const a of body.matchAll(/<(a|img)\b[^>]*?\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
-        const raw = (a[3] ?? a[4] ?? a[5] ?? '').trim();
-        let u;
-        try { u = new URL(raw.replace(/&amp;/g, '&'), url); } catch { continue; }
-        if (!['http:', 'https:'].includes(u.protocol)) continue;
-        u.hash = '';
-        if (!out.some((x) => x.url === u.href)) out.push({kind: a[1].toLowerCase() === 'img' ? 'image' : 'link', url: u.href});
-      }
-      return out.slice(0, 50);
+      return html.slice(start.lastIndex, t.index).replace(/<div\b[^>]*class=["']foot_but["'][^>]*>[\s\S]*/i, '');
     }
   }
-  return [];
+  return null;
+}
+
+/**
+ * The links and pictures in an article's body (attachments, area charts),
+ * which its text loses: the body the collector's parser reads (the first
+ * such element, closed, without the page's foot), each address resolved
+ * against the page, without its fragment, once.
+ */
+export function bodyLinks(html, url) {
+  const body = articleBody(html);
+  if (body === null) return [];
+  const out = [];
+  for (const a of body.matchAll(/<(a|img)\b[^>]*?\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+    const raw = (a[3] ?? a[4] ?? a[5] ?? '').trim();
+    let u;
+    try { u = new URL(raw.replace(/&amp;/g, '&'), url); } catch { continue; }
+    if (!['http:', 'https:'].includes(u.protocol)) continue;
+    u.hash = '';
+    if (!out.some((x) => x.url === u.href)) out.push({kind: a[1].toLowerCase() === 'img' ? 'image' : 'link', url: u.href});
+  }
+  return out.slice(0, 50);
+}
+
+const NAMED = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ldquo: '\u201c', rdquo: '\u201d', lsquo: '\u2018', rsquo: '\u2019', mdash: '\u2014', hellip: '\u2026', middot: '\u00b7'};
+const entities = (s) => String(s).replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (all, e) => {
+  if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : all; }
+  return NAMED[e.toLowerCase()] ?? all;
+});
+const meta = (html, name) => {
+  for (const m of String(html).matchAll(/<meta\b[^>]*>/gi)) {
+    if (!new RegExp(`\\bname\\s*=\\s*["']?${name}["'\\s>/]`, 'i').test(m[0])) continue;
+    const c = m[0].match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    return c ? entities(c[1] ?? c[2]).trim() : null;
+  }
+  return null;
+};
+
+/**
+ * An article page that the site serves with an empty body: its body element
+ * is there and holds no text, link or picture. Older pages (2021 and before)
+ * are often so; their only words are the title and a summary in the page's
+ * Description meta, which the site cuts at about 200 characters.
+ */
+export function emptyPage(html) {
+  if (!articleMarks(html)) return null;
+  const body = articleBody(html);
+  if (body === null || /<(?:img|a|iframe|video|embed|object|table)\b/i.test(body)) return null;
+  const text = entities(body.replace(/<[^>]*>/g, ' ')).replace(/[\s\u3000\u00a0]+/g, '');
+  if (text) return null;
+  const own = String(html).replace(/<!--[\s\S]*?-->/g, '').match(/文号：\s*([^<]*?)\s*</);
+  return {title: meta(html, 'ArticleTitle'), ownId: own?.[1] || null, published: meta(html, 'PubDate'), summary: meta(html, 'Description') || null};
 }
 
 /**
  * One stored row from an article page. `text` is the body as the collector
- * reads it. status: 'read'; 'no-body' (an article page whose body the parser
- * finds empty); 'parse-error' (the parser threw); 'not-article' (no body and
+ * reads it. status: 'read'; 'empty' (an article page the site serves with an
+ * empty body: its title, number, time and the page's summary, which the site
+ * cuts at about 200 characters, are kept); 'no-body' (an article page whose body the parser
+ * finds empty otherwise); 'parse-error' (the parser threw); 'not-article' (no body and
  * none of an article's marks, like a challenge page: stored only while the
  * bureau's first list page still reads, otherwise the backfill stops).
  */
@@ -156,7 +198,11 @@ export async function articleRow(html, listed, source, now = Date.now()) {
   } catch (e) {
     return {...base, status: 'parse-error', error: String(e?.message || e).slice(0, 300)};
   }
-  if (!n) return {...base, status: articleMarks(html) ? 'no-body' : 'not-article'};
+  if (!n) {
+    const e = emptyPage(html);
+    if (e) return {...base, status: 'empty', title: e.title, ownId: e.ownId, publication: e.published ? {raw: e.published} : null, summary: e.summary};
+    return {...base, status: articleMarks(html) ? 'no-body' : 'not-article'};
+  }
   const c = n.chinaFirstPage;
   return {
     ...base,

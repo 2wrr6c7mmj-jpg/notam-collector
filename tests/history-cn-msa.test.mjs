@@ -1533,3 +1533,65 @@ test('each day written keeps the commit of the code that read it', async () => {
   const r = await backfill({dir, search: quiet(fetcher, clock), now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-01', from: '2024-12-01', code: 'abc123'});
   assert.equal(r.state.days['2024-12-01'].code, 'abc123');
 });
+
+test('a real article page the site serves with an empty body (Tianjin 津航警0089, 2021) is stored as empty, with its title, number, time and summary', async () => {
+  const TJ = bureaus().find((b) => b.id === 'tj');
+  const r = await articleRow(fixture('tj-empty-article.html'), {url: 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2021/0a476eeb6ea349659c81e6afa3914079.html', title: '设备装船施工作业——津航警0089', date: '2021-05-24', raw: '2021-05-24'}, TJ);
+  assert.equal(r.status, 'empty');
+  assert.equal(r.title, '设备装船施工作业——津航警0089');
+  assert.equal(r.ownId, '津航警0089');
+  assert.equal(r.publication.raw, '2021-05-24 11:33');
+  assert.match(r.summary, /^天津港，定于5月25日0800时至1900时，由“秦航工206”轮在天津港汇盛码头N35泊位前沿150米水域范围内进行设备装船施工作业。希各航船注意。$/);
+  assert.equal(r.text, undefined);
+});
+
+test('a body element with only a picture or a link, or no body element at all, is not an empty page', async () => {
+  const listed = {url: 'https://www.msa.gov.cn/html/cnmsa/hxaq/article/2021/d.html', title: 't', date: '2021-05-24', raw: '2021-05-24'};
+  const head = '<head><meta name="ArticleTitle" content="t"><meta name="PubDate" content="2021-05-24 10:00"><meta name="Description" content="s"></head>';
+  const page = (inner) => `<html>${head}<body><div class="text" id="ch_p"><!-- c -->${inner}<div class="foot_but"><a href="javascript:;">收藏</a></div></div></body></html>`;
+  assert.equal((await articleRow(page('  &nbsp; <p> </p>'), listed, SH)).status, 'empty');
+  assert.equal((await articleRow(page('<p><img src="/a.png"></p>'), listed, SH)).status, 'no-body');
+  assert.notEqual((await articleRow(page('<a href="/a.pdf"></a>'), listed, SH)).status, 'empty');
+  assert.equal((await articleRow(`<html>${head}<body></body></html>`, listed, SH)).status, 'no-body');
+});
+
+const emptyArticle = (date, title) => ({status: 200, body: `<html><head><meta name="ArticleTitle" content="${title}"><meta name="PubDate" content="${date} 10:00"><meta name="Description" content="${title}，东海"></head><body><div class="text" id="ch_p"> <!-- x --> <div class="foot_but"><a href="javascript:;">打印本页</a></div></div></body></html>`});
+
+test('a day of pages the site serves empty is written while the last article read still reads, and counts neither way', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 10; i++) rows.push(row(`n${i}`, '2024-12-03', i));
+  for (let i = 0; i < 30; i++) rows.push(row(`e${i}`, '2024-12-02', 20 + i));
+  rows.push(row('o1', '2024-12-01', 50), row('old', '2024-11-30', 0));
+  const articles = Object.fromEntries(rows.filter((x) => x.id.startsWith('e')).map((x) => [x.id, emptyArticle(x.date, x.title)]));
+  const {fetcher, calls} = site({[SH.url]: rows}, {limit: 20, articles});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01', search: quiet(fetcher, clock)});
+  assert.equal(r.stopped, null);
+  assert.equal(r.state.done, true);
+  const day = read(dir, '2024-12-02');
+  assert.equal(day.length, 30);
+  assert.ok(day.every((x) => x.status === 'empty' && x.summary === `${x.title}，东海` && !x.html));
+  assert.equal(r.state.days['2024-12-02'].status.empty, 30);
+  assert.ok(!r.state.unread.window.includes('x'));
+  // The last article read (of 2024-12-03) was read again once for the day.
+  assert.equal(calls.filter((u) => u.endsWith('/n9.html')).length, 2);
+});
+
+test('pages served empty while the last article read no longer reads either count as not read and stop the backfill', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cn-'));
+  const rows = [];
+  for (let i = 0; i < 10; i++) rows.push(row(`n${i}`, '2024-12-03', i));
+  for (let i = 0; i < 30; i++) rows.push(row(`e${i}`, '2024-12-02', 20 + i));
+  rows.push(row('o1', '2024-12-01', 50), row('old', '2024-11-30', 0));
+  let broken = false;
+  const articles = Object.fromEntries(rows.filter((x) => x.id.startsWith('e')).map((x) => [x.id, () => { broken = true; return emptyArticle(x.date, x.title); }]));
+  // Once the site serves empty pages, the articles of 2024-12-03 are empty too.
+  for (const x of rows.filter((y) => y.id.startsWith('n'))) articles[x.id] = () => (broken ? emptyArticle(x.date, x.title) : {status: 200, body: `<html><head><meta name="PubDate" content="${x.date} 10:00"></head><body><div class="ch_p">${x.title}，东海，希各航船注意。</div></body></html>`});
+  const {fetcher} = site({[SH.url]: rows}, {limit: 20, articles});
+  const clock = {t: Date.parse('2026-12-11T00:00:00Z')};
+  const r = await backfill({dir, now: () => clock.t, sleep: async () => {}, sources: [SH], end: '2024-12-03', from: '2024-12-01', search: quiet(fetcher, clock)});
+  assert.match(r.stopped, new RegExp(`^failed: ${UNREAD_LIMIT} of the last \\d+ articles were not read \\(day 2024-12-02, .*, empty\\)`));
+  assert.equal(read(dir, '2024-12-02'), null);
+  assert.ok(read(dir, '2024-12-03'));
+});
