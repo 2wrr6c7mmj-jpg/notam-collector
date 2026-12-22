@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "url": "https://msi.nga.mil/apology_objects/DailyMemPAC.txt",
- "fetchedAt": 1797866731587,
- "asOf": 1797864600000,
- "sha256": "88a61d01a927643642cd74cc143a1d6d486372d51e5e5edca5a1ec634df13c00",
- "bytes": 50122
+ "fetchedAt": 1797954986489,
+ "asOf": 1797953400000,
+ "sha256": "bd2b8ddfe0cce899bca948a4ab75b528b9b8c1d2ea9b88bcd6ba0f934b31972f",
+ "bytes": 48502
 }
