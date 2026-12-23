@@ -17,6 +17,7 @@ import {navSources} from './site/lib/nav-sources.ts';
 import {nmsPayload, nmsSummary, refreshCode} from './site/lib/nms-store.ts';
 import {navPayload, refreshNavSource, finishPendingHydropac} from './site/lib/nav-store.ts';
 import {readHydropacMirror} from './tools/hydropac-mirror.mjs';
+import {collectPacific, pacificPayload} from './pacific.mjs';
 
 const {values: args} = parseArgs({options: {
   db: {type: 'string', default: 'state/notam.sqlite'},
@@ -72,6 +73,7 @@ globalThis.fetch = async (input, init) => {
   }
 };
 
+let faaStopped = false;
 if (!args['export-only'] && !args['only-nav']) {
   const codes = pick(batchCodes, args.codes);
   let failedPairs = 0;
@@ -87,7 +89,7 @@ if (!args['export-only'] && !args['only-nav']) {
     log('notam', {codes: pair, results: pair.map(c => report.notam[c])});
     // Same guard as the Sites updater: stop FAA work after 3 wholly failed pairs.
     failedPairs = pairFailed ? failedPairs + 1 : 0;
-    if (failedPairs >= 3) { log('notam-stopped', {reason: 'three consecutive failed pairs'}); break; }
+    if (failedPairs >= 3) { faaStopped = true; log('notam-stopped', {reason: 'three consecutive failed pairs'}); break; }
     await pause(2100);
   }
 }
@@ -120,6 +122,10 @@ if (!args['export-only'] && !args['only-notam']) {
   }
 }
 
+// The Pacific locations come last, after everything NOTAM Watch publishes; skipped when FAA itself was failing.
+if (!args['export-only'] && !args['only-nav'] && !args.codes && !faaStopped)
+  report.pacific = await collectPacific(env, fetcher, {pause, deadline, log});
+
 // Public payloads: byte-for-byte the same shape the Sites GET handlers return.
 mkdirSync(path.join(args.out, 'api'), {recursive: true});
 const write = (name, value) => {
@@ -135,6 +141,8 @@ const files = [
     notam: {statuses: notamSummary.statuses, count: notamSummary.count, fetchedAt: notamSummary.fetchedAt},
     nav: {sources: navSummary.sources, count: navSummary.items.length, checkedAt: navSummary.checkedAt, fetchedAt: navSummary.fetchedAt},
     refreshMinutes: 120}),
+  // Not part of the Sites API (pacific.mjs): read by observatory-data only.
+  write('nms-pacific.json', await pacificPayload(DB)),
 ];
 report.finishedAt = Date.now(); report.files = files; report.faa = faaDiagnostics;
 report.totals = {notam: nms.items.length, nav: nav.items.length,
