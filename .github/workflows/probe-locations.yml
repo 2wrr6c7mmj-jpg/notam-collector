@@ -1,0 +1,18 @@
+name: Probe locations
+on: {push: {branches: [probe/more-locations], paths: ['probe/codes.txt']}}
+permissions: {contents: write}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - env:
+          FAA_NMS_CLIENT_ID: ${{ secrets.FAA_NMS_CLIENT_ID }}
+          FAA_NMS_CLIENT_SECRET: ${{ secrets.FAA_NMS_CLIENT_SECRET }}
+        run: node probe/locations.mjs
+      - run: |
+          git config user.name notam-collector; git config user.email notam-collector@users.noreply.github.com
+          git add probe/locations.json; git commit -qm 'Probe result'; git push -q
