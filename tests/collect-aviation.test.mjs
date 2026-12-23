@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectAviation, retryAviation, aviationState, RETRY_AFTER} from '../tools/collect-aviation.mjs';
+import {collectAviation, retryAviation, aviationState, readableRecords, RETRY_AFTER} from '../tools/collect-aviation.mjs';
 import {verdict} from '../tools/check-aviation.mjs';
 import {batchCodes} from '../site/lib/locations.ts';
 import {addedCodes, airportCodes, surroundingCodes} from '../site/lib/added-locations.ts';
@@ -45,4 +45,10 @@ test('the added locations are new ones, and the replayed past keeps the standard
   assert.ok(addedCodes.every(code => /^[A-Z]{4}$/.test(code)));
   assert.deepEqual(addedCodes, [...surroundingCodes, ...airportCodes]);
   assert.deepEqual(collectorCodes(), batchCodes);
+});
+test('an added record that cannot be written out keeps its row; a standard one still stops the export', () => {
+  const payload = ([r]) => { if (r.bad) throw new Error('broken'); };
+  const row = (code, bad) => ({code, bad, items: [1], fetchedAt: 5, checkedAt: 6, error: null});
+  const out = readableRecords([row('RJJJ', true), row('KZAK', true), row('VVHM', false)], ['KZAK', 'VVHM'], payload);
+  assert.deepEqual(out.map(r => [r.code, r.items.length, r.fetchedAt, !!r.error]), [['RJJJ', 1, 5, false], ['KZAK', 0, 5, true], ['VVHM', 1, 5, false]]);
 });
