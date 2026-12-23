@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectAviation, retryAviation, aviationState, RETRY_AFTER} from '../tools/collect-aviation.mjs';
+import {readFile} from 'node:fs/promises';
+import {collectAviation, retryAviation, aviationState, readableRecords, RETRY_AFTER} from '../tools/collect-aviation.mjs';
 import {verdict} from '../tools/check-aviation.mjs';
 import {batchCodes} from '../site/lib/locations.ts';
 import {addedCodes, airportCodes, surroundingCodes} from '../site/lib/added-locations.ts';
@@ -45,4 +46,23 @@ test('the added locations are new ones, and the replayed past keeps the standard
   assert.ok(addedCodes.every(code => /^[A-Z]{4}$/.test(code)));
   assert.deepEqual(addedCodes, [...surroundingCodes, ...airportCodes]);
   assert.deepEqual(collectorCodes(), batchCodes);
+});
+test('an added record that cannot be written out keeps its row; a standard one still stops the export', () => {
+  const payload = ([r]) => { if (r.bad) throw new Error('broken'); };
+  const row = (code, bad) => ({code, bad, items: [1], fetchedAt: 5, checkedAt: 6, error: null});
+  const out = readableRecords([row('RJJJ', true), row('KZAK', true), row('VVHM', false)], ['KZAK', 'VVHM'], payload);
+  assert.deepEqual(out.map(r => [r.code, r.items.length, r.fetchedAt, !!r.error]), [['RJJJ', 1, 5, false], ['KZAK', 0, 5, true], ['VVHM', 1, 5, false]]);
+});
+test('a location FAA was not asked for (lease still held) counts as missing and is asked for again', async () => {
+  const w = world(() => null), first = w.refresh;
+  let held = true;
+  w.refresh = async code => { if (code === codes[0] && held) { held = false; return {items: [], fetchedAt: null, error: null, updating: true}; } return first(code); };
+  await collectAviation(codes, w);
+  assert.equal(aviationState(codes, w.report).ok, 19);
+  await retryAviation(codes, w);
+  assert.equal(aviationState(codes, w.report).state, 'ok');
+});
+test('a pause separates the Pacific locations from the next request', async () => {
+  const source = await readFile(new URL('../collect.mjs', import.meta.url), 'utf8');
+  assert.match(source, /over = true;\n\s+await pause\(2100\);/);
 });

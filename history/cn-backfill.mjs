@@ -244,16 +244,26 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
   }
   // Whether articles in general still read: the last article read is read
   // again. Without one, nothing shows that the failure is a single page's.
-  async function articlesStillRead() {
+  // Whether the last article read still reads in full: true or false, or
+  // null when its page could not be fetched (a 5xx, no answer).
+  async function lastReadReads() {
     const last = state.lastRead;
     if (!last) return false;
+    let html;
     try {
-      const html = await search.get(last.url, {article: true});
-      return (await articleRow(html, last, sources.find((s) => s.id === last.bureau) || sources[0], now())).status === 'read';
+      html = await search.get(last.url, {article: true});
     } catch (e) {
       if (e instanceof Refused) throw e;
+      return e instanceof Final ? false : null;
+    }
+    try {
+      return (await articleRow(html, last, sources.find((s) => s.id === last.bureau) || sources[0], now())).status === 'read';
+    } catch {
       return false;
     }
+  }
+  async function articlesStillRead() {
+    return (await lastReadReads()) === true;
   }
   try {
     const pass = state.unread.passDay;
@@ -402,7 +412,19 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
       // once the day is written. 404, 410 and unreachable count as not read,
       // except on a day a person has looked at and let pass (unread.passDay).
       const passDay = state.unread.passDay === day;
-      const mark = (row) => (row.status === 'read' ? 'r' : passDay ? '.' : 'x');
+      // A page the site serves with an empty body (status empty) is no
+      // failure of the reader as long as the last article read still reads
+      // in full: checked once a day, at the first such page; it counts
+      // neither way then (e), and as not read otherwise. A fetch of the last
+      // article that fails (5xx, no answer) settles nothing: the next empty
+      // page checks again, three times a day at most.
+      let emptyOk = null, emptyTries = 0;
+      const checkEmpty = async (row) => {
+        if (row.status !== 'empty' || emptyOk !== null || emptyTries >= 3) return;
+        emptyTries++;
+        emptyOk = await lastReadReads();
+      };
+      const mark = (row) => (row.status === 'read' ? 'r' : row.status === 'empty' && emptyOk ? 'e' : passDay ? '.' : 'x');
       let marks = '';
       // The first failure of an article this day, and failures in a row: the
       // day's other articles are read on, so that its failing articles count
@@ -465,6 +487,7 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
         // 404 and 410 count as not read too: a site that loses its articles
         // all at once stops the backfill rather than fill days with them.
         if (row.status !== 'attachment') {
+          await checkEmpty(row);
           marks += mark(row);
           const w = (state.unread.window + marks).slice(-UNREAD_WINDOW);
           const bad = w.split('x').length - 1;
@@ -489,9 +512,10 @@ export async function backfill({dir, search = client(), retry = false, waitMaxMs
           const html = await search.get(row.url, {article: true});
           const again = await articleRow(html, p, sources.find((s) => s.id === p.bureau), now());
           // Only an article now: anything else keeps the first answer.
-          if (!['read', 'no-body', 'parse-error'].includes(again.status)) continue;
-          if (again.status !== 'read') again.html = String(html).slice(0, KEEP_HTML);
-          else state.lastRead = {bureau: p.bureau, url: p.url, title: p.title, date: p.date, raw: p.raw};
+          if (!['read', 'empty', 'no-body', 'parse-error'].includes(again.status)) continue;
+          await checkEmpty(again);
+          if (!['read', 'empty'].includes(again.status)) again.html = String(html).slice(0, KEEP_HTML);
+          if (again.status === 'read') state.lastRead = {bureau: p.bureau, url: p.url, title: p.title, date: p.date, raw: p.raw};
           rows[i] = {...again, ...(row.late ? {late: true} : {}), readAt: new Date(now()).toISOString()};
         } catch (e) {
           // Any other answer keeps the first one; a failure (5xx, no answer)
