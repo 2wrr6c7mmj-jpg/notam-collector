@@ -121,6 +121,7 @@ if (wantsAviation) {
       const pages = faaRelayFetcher((...request) => over ? Promise.reject(new Error('deadline')) : globalThis.fetch(...request));
       report.pacific = await collectPacific(env, pages, {pause, deadline: late.deadline, log});
       over = true;
+      await pause(2100);
       Object.assign(report.notam, report.pacific);
     }
     await collectAviation(codes.filter(code => !batchCodes.includes(code) && !report.notam[code]), late);

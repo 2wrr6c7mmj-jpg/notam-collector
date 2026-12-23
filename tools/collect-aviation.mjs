@@ -15,8 +15,10 @@ export async function collectAviation(codes, {refresh, report, deadline, pause, 
     for (const [n, code] of pair.entries()) {
       if (n) await pause(PACE);
       const result = await refresh(code);
-      report[code] = {count: result.items.length, fetchedAt: result.fetchedAt, error: result.error};
-      if (!result.error) pairFailed = false;
+      // updating: the request before it was too close and FAA was not asked; the second try asks again.
+      const error = result.error || (result.updating ? 'not asked: too close to the previous request' : null);
+      report[code] = {count: result.items.length, fetchedAt: result.fetchedAt, error};
+      if (!error) pairFailed = false;
     }
     log('notam', {codes: pair, results: pair.map(c => report[c])});
     failedPairs = pairFailed ? failedPairs + 1 : 0;
