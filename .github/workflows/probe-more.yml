@@ -19,3 +19,4 @@ jobs:
           mkdir -p probe; gzip -9c public/api/nms.json > probe/nms.json.gz; cp public/collection-report.json probe/
           git config user.name notam-collector; git config user.email notam-collector@users.noreply.github.com
           git add -f probe; git commit -qm 'Probe result'; git push -q
+# 2
