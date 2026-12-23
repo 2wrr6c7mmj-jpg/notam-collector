@@ -27,6 +27,12 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 
 登録後、**Actions → Collect NOTAM and navigational warnings → Run workflow** で初回を実行できます。
 
+## 太平洋の地点（nms-pacific.json）
+
+米国 FAA が受け持つ太平洋の地点（KZAK＝オークランド洋上、PGZU・PGUM＝グアム）の NOTAM を、収集の最後に 1 地点ずつ読み、`public/api/nms-pacific.json` に出します（`pacific.mjs`、形は `nms.json` と同じ）。打上げと再突入の落下区域のためのもので、読むのは observatory-data だけです。
+
+`nms.json` には入れません。NOTAM Watch の組立は、航空の地点の数が変わると公開を止めます。FAA が続けて失敗した回は読まず、取得に失敗した地点は前回の内容と取得時刻を残します。
+
 ## 台湾の射撃通報の区域と期間
 
 台湾漁業署の射撃通報は、区域と期間が添付の PDF・ODT にだけ書かれています。収集のあと、まだ読んでいない通報（新着と、添付が差し替わったもの）の添付を取得し、区域と期間を読み取って台帳に加えます（`taiwan-notice/`）。
