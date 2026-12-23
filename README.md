@@ -29,9 +29,9 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 
 ## 太平洋の地点（nms-pacific.json）
 
-米国 FAA が受け持つ太平洋の地点（KZAK＝オークランド洋上、PGZU・PGUM＝グアム）の NOTAM を、収集の最後に 1 地点ずつ読み、`public/api/nms-pacific.json` に出します（`pacific.mjs`、形は `nms.json` と同じ）。打上げと再突入の落下区域のためのもので、読むのは observatory-data だけです。
+米国 FAA が受け持つ太平洋の地点（KZAK＝オークランド洋上、PGZU・PGUM＝グアム）の NOTAM を、収集の最後に 1 地点ずつ読み、`public/api/nms-pacific.json` に出します（`pacific.mjs`、形は `nms.json` と同じ）。打上げと再突入の落下区域のためのもので、このファイルを読むのは observatory-data だけです。
 
-`nms.json` には入れません。NOTAM Watch の組立は、航空の地点の数が変わると公開を止めます。FAA が続けて失敗した回は読まず、取得に失敗した地点は前回の内容と取得時刻を残します。
+同じ記録を `nms.json` にも入れます（下の「航空 NOTAM の地点」）。FAA への問い合わせは 1 回の収集で 1 度だけです。FAA が続けて失敗した回は読まず、取得に失敗した地点は前回の内容と取得時刻を残します。
 
 ## 台湾の射撃通報の区域と期間
 
@@ -44,6 +44,10 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 | 読み取り | PDF の文字は pypdf、画像だけの PDF は tesseract（繁体字・英語）で 2 通りに読み、同じ区域が 2 回読めたものか、ほかの通報で確定している区域と合うものだけを採る |
 | 添付と本文 | 実行中の一時ディレクトリだけに置き、保存も公開もしません（担当者の氏名・電話番号が入るため）。収集本体（`site/lib/nav-tw-fisheries.ts`）は通報のページだけを読み、添付は取得しません |
 | 失敗したとき | 収集の公開は止めず、台帳は前回のまま出します。取得できなかった通報は次回もう一度試します |
+
+## 航空 NOTAM の地点
+
+航空 NOTAM は、標準の 80 地点（`site/lib/locations.ts`）と追加の地点（`site/lib/added-locations.ts`：周辺の FIR・グアム方面・硫黄島と、主要な民間空港）を、FAA に 2 地点ずつ聞きます。標準の地点、海の情報、追加の地点の順です。失敗した地点と聞けなかった地点は、最後に、同じ回の中で 2 度まで聞き直します。追加の地点と聞き直しは合わせて 15 分までです（`tools/collect-aviation.mjs`）。それでも 1 地点も取れなかった回は、前の記録を残して公開したうえで、実行を失敗で終えます（`tools/check-aviation.mjs`）。追加の地点を聞くのを止めるには、リポジトリの変数 `MORE_LOCATIONS` を `off` にします（太平洋の 3 地点は聞き続けます）。地点の行は最後の記録のまま残ります（一度公開した地点を外すと、組立が公開を止めます）。過去の再現（`history/`）は標準の 80 地点だけです。
 
 ## NGA HYDROPAC（nga-hydropac）
 

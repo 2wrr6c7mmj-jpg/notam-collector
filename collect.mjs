@@ -13,11 +13,13 @@ import {parseArgs} from 'node:util';
 import {D1Shim} from './runtime/d1.mjs';
 import {RELAY_URL, faaRelayFetcher, faaDiagnostics} from './runtime/faa.mjs';
 import {batchCodes} from './site/lib/locations.ts';
+import {addedCodes} from './site/lib/added-locations.ts';
+import {LATE_LIMIT, collectAviation, retryAviation, aviationState, readableRecords} from './tools/collect-aviation.mjs';
 import {navSources} from './site/lib/nav-sources.ts';
-import {nmsPayload, nmsSummary, refreshCode} from './site/lib/nms-store.ts';
+import {codePayload, readCodeRecords, refreshCode} from './site/lib/nms-store.ts';
 import {navPayload, refreshNavSource, finishPendingHydropac} from './site/lib/nav-store.ts';
 import {readHydropacMirror} from './tools/hydropac-mirror.mjs';
-import {collectPacific, pacificPayload} from './pacific.mjs';
+import {collectPacific, pacificCodes, pacificPayload} from './pacific.mjs';
 
 const {values: args} = parseArgs({options: {
   db: {type: 'string', default: 'state/notam.sqlite'},
@@ -73,26 +75,13 @@ globalThis.fetch = async (input, init) => {
   }
 };
 
-let faaStopped = false;
-if (!args['export-only'] && !args['only-nav']) {
-  const codes = pick(batchCodes, args.codes);
-  let failedPairs = 0;
-  for (let i = 0; i < codes.length && Date.now() < deadline; i += 2) {
-    const pair = codes.slice(i, i + 2);
-    let pairFailed = true;
-    for (const [n, code] of pair.entries()) {
-      if (n) await pause(2100);
-      const result = await refreshCode(env, code, fetcher, true);
-      report.notam[code] = {count: result.items.length, fetchedAt: result.fetchedAt, error: result.error};
-      if (!result.error) pairFailed = false;
-    }
-    log('notam', {codes: pair, results: pair.map(c => report.notam[c])});
-    // Same guard as the Sites updater: stop FAA work after 3 wholly failed pairs.
-    failedPairs = pairFailed ? failedPairs + 1 : 0;
-    if (failedPairs >= 3) { faaStopped = true; log('notam-stopped', {reason: 'three consecutive failed pairs'}); break; }
-    await pause(2100);
-  }
-}
+// Every location is published; MORE_LOCATIONS=off only stops asking FAA for the added ones
+// (the three Pacific ones are still asked for: nms-pacific.json is made from them).
+const allCodes = [...batchCodes, ...addedCodes];
+const asked = process.env.MORE_LOCATIONS === 'off' ? [...batchCodes, ...pacificCodes] : allCodes;
+const wantsAviation = !args['export-only'] && !args['only-nav'], codes = pick(asked, args.codes);
+const aviation = {refresh: code => refreshCode(env, code, fetcher, true), report: report.notam, deadline, pause, log};
+const faaStopped = wantsAviation && await collectAviation(codes.filter(code => batchCodes.includes(code)), aviation);
 
 if (!args['export-only'] && !args['only-notam']) {
   const ids = pick(navSources.map(s => s.id), args.sources);
@@ -122,13 +111,25 @@ if (!args['export-only'] && !args['only-notam']) {
   }
 }
 
-// The Pacific locations come last, after everything NOTAM Watch publishes; skipped when FAA itself was failing.
-if (!args['export-only'] && !args['only-nav'] && !args.codes && !faaStopped) {
-  // Once the limit has passed, a location still being read asks for no further page (the process would wait for it).
-  let over = false;
-  const pages = faaRelayFetcher((...request) => over ? Promise.reject(new Error('deadline')) : globalThis.fetch(...request));
-  report.pacific = await collectPacific(env, pages, {pause, deadline, log});
-  over = true;
+// The added locations come after the maritime sources, and with the second tries take at most LATE_LIMIT.
+if (wantsAviation) {
+  const late = {...aviation, deadline: Math.min(deadline, Date.now() + LATE_LIMIT)};
+  if (!faaStopped) {
+    if (pacificCodes.every(code => codes.includes(code))) {
+      // Once the limit has passed, a location still being read asks for no further page (the process would wait for it).
+      let over = false;
+      const pages = faaRelayFetcher((...request) => over ? Promise.reject(new Error('deadline')) : globalThis.fetch(...request));
+      report.pacific = await collectPacific(env, pages, {pause, deadline: late.deadline, log});
+      over = true;
+      await pause(2100);
+      Object.assign(report.notam, report.pacific);
+    }
+    await collectAviation(codes.filter(code => !batchCodes.includes(code) && !report.notam[code]), late);
+  }
+  // FAA refuses its token now and then (2026-12-22 22:37Z: HTTP 403 for one whole collection): ask again for what is missing.
+  await retryAviation(codes, late);
+  report.aviation = aviationState(codes, report.notam);
+  log('aviation', report.aviation);
 }
 
 // Public payloads: byte-for-byte the same shape the Sites GET handlers return.
@@ -138,12 +139,14 @@ const write = (name, value) => {
   writeFileSync(file + '.tmp', text); renameSync(file + '.tmp', file);
   return {file: name, bytes: text.length, sha256: createHash('sha256').update(text).digest('hex')};
 };
-const [nms, nav, notamSummary, navSummary] = await Promise.all([nmsPayload(DB), navPayload(DB), nmsSummary(DB), navPayload(DB, undefined, {summaryOnly: true})]);
+const records = readableRecords([...await readCodeRecords(DB, batchCodes), ...await readCodeRecords(DB, addedCodes)], addedCodes, codePayload, log);
+const nms = codePayload(records);
+const [nav, navSummary] = await Promise.all([navPayload(DB), navPayload(DB, undefined, {summaryOnly: true})]);
 const files = [
   write('nms.json', nms),
   write('nav-warnings.json', nav),
-  write('update.json', {codes: batchCodes, sourceIds: navSources.map(s => s.id),
-    notam: {statuses: notamSummary.statuses, count: notamSummary.count, fetchedAt: notamSummary.fetchedAt},
+  write('update.json', {codes: allCodes, sourceIds: navSources.map(s => s.id),
+    notam: {statuses: nms.statuses, count: nms.items.length, fetchedAt: nms.fetchedAt},
     nav: {sources: navSummary.sources, count: navSummary.items.length, checkedAt: navSummary.checkedAt, fetchedAt: navSummary.fetchedAt},
     refreshMinutes: 120}),
 ];

@@ -108,6 +108,8 @@ jobs:
           NGA_HYDROPAC: ${{ vars.NGA_HYDROPAC }}
           # Likewise MY_JLM=off stops the Malaysia NTM source (site/lib/nav-my-jlm.ts).
           MY_JLM: ${{ vars.MY_JLM }}
+          # MORE_LOCATIONS=off stops asking for the added NOTAM locations (site/lib/added-locations.ts).
+          MORE_LOCATIONS: ${{ vars.MORE_LOCATIONS }}
         run: |
           set -- --db state/notam.sqlite --out public --deadline-minutes 45 --hydropac-mirror state/hydropac-mirror
           [ -n "$INPUT_CODES" ] && set -- "$@" --codes "$INPUT_CODES"
@@ -173,6 +175,11 @@ jobs:
           git commit -q -m "Collection $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
           echo "Published $(du -sh . | cut -f1) to the data branch."
+      # After publishing, so the maritime data and the last NOTAMs are out either way: a collection
+      # in which FAA gave nothing new ends red instead of passing for a success.
+      - name: Fail when no NOTAM could be fetched
+        if: env.SKIP != '1'
+        run: node tools/check-aviation.mjs public/collection-report.json
       - name: Summary
         if: always()
         run: |
