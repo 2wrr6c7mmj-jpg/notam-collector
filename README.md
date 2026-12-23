@@ -41,6 +41,8 @@ GitHubのこのリポジトリで **Settings → Secrets and variables → Actio
 
 ## NGA HYDROPAC（nga-hydropac）
 
+航空 NOTAM は、標準の 80 地点（`site/lib/locations.ts`）と追加の地点（`site/lib/added-locations.ts`：周辺の FIR・グアム方面・硫黄島と、主要な民間空港）を、FAA に 2 地点ずつ聞きます。失敗した地点と聞けなかった地点は、海の情報を集めた後に、同じ回の中で 2 度まで聞き直します（`tools/collect-aviation.mjs`）。それでも 1 地点も取れなかった回は、前の記録を残して公開したうえで、実行を失敗で終えます（`tools/check-aviation.mjs`）。追加の地点を聞くのを止めるには、リポジトリの変数 `MORE_LOCATIONS` を `off` にします。地点の行は最後の記録のまま残ります（一度公開した地点を外すと、組立が公開を止めます）。過去の再現（`history/`）は標準の 80 地点だけです。
+
 米国 NGA の西太平洋・インド洋の航行警報の在効一覧（1 つのテキスト）を 2 時間に 1 回まで読み、南緯5度〜北緯66度・東経99〜180度に座標がある警報だけを出します（`site/lib/nga-hydropac.ts`）。取得元の組は `regional-30`（`regional-29` に HYDROPAC を足したもの）です。
 
 | 項目 | 内容 |

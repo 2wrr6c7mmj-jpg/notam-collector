@@ -13,6 +13,8 @@ import {parseArgs} from 'node:util';
 import {D1Shim} from './runtime/d1.mjs';
 import {RELAY_URL, faaRelayFetcher, faaDiagnostics} from './runtime/faa.mjs';
 import {batchCodes} from './site/lib/locations.ts';
+import {addedCodes} from './site/lib/added-locations.ts';
+import {collectAviation, retryAviation, aviationState} from './tools/collect-aviation.mjs';
 import {navSources} from './site/lib/nav-sources.ts';
 import {nmsPayload, nmsSummary, refreshCode} from './site/lib/nms-store.ts';
 import {navPayload, refreshNavSource, finishPendingHydropac} from './site/lib/nav-store.ts';
@@ -72,25 +74,12 @@ globalThis.fetch = async (input, init) => {
   }
 };
 
-if (!args['export-only'] && !args['only-nav']) {
-  const codes = pick(batchCodes, args.codes);
-  let failedPairs = 0;
-  for (let i = 0; i < codes.length && Date.now() < deadline; i += 2) {
-    const pair = codes.slice(i, i + 2);
-    let pairFailed = true;
-    for (const [n, code] of pair.entries()) {
-      if (n) await pause(2100);
-      const result = await refreshCode(env, code, fetcher, true);
-      report.notam[code] = {count: result.items.length, fetchedAt: result.fetchedAt, error: result.error};
-      if (!result.error) pairFailed = false;
-    }
-    log('notam', {codes: pair, results: pair.map(c => report.notam[c])});
-    // Same guard as the Sites updater: stop FAA work after 3 wholly failed pairs.
-    failedPairs = pairFailed ? failedPairs + 1 : 0;
-    if (failedPairs >= 3) { log('notam-stopped', {reason: 'three consecutive failed pairs'}); break; }
-    await pause(2100);
-  }
-}
+// Every location is published; MORE_LOCATIONS=off only stops asking FAA for the added ones.
+const allCodes = [...batchCodes, ...addedCodes];
+const asked = process.env.MORE_LOCATIONS === 'off' ? batchCodes : allCodes;
+const wantsAviation = !args['export-only'] && !args['only-nav'], codes = pick(asked, args.codes);
+const aviation = {refresh: code => refreshCode(env, code, fetcher, true), report: report.notam, deadline, pause, log};
+if (wantsAviation) await collectAviation(codes, aviation);
 
 if (!args['export-only'] && !args['only-notam']) {
   const ids = pick(navSources.map(s => s.id), args.sources);
@@ -120,6 +109,14 @@ if (!args['export-only'] && !args['only-notam']) {
   }
 }
 
+// FAA refuses its token now and then (2026-12-22 22:37Z: HTTP 403 for one whole collection).
+// The maritime sources have taken a few minutes by now; ask again for what is missing.
+if (wantsAviation) {
+  await retryAviation(codes, aviation);
+  report.aviation = aviationState(codes, report.notam);
+  log('aviation', report.aviation);
+}
+
 // Public payloads: byte-for-byte the same shape the Sites GET handlers return.
 mkdirSync(path.join(args.out, 'api'), {recursive: true});
 const write = (name, value) => {
@@ -127,11 +124,11 @@ const write = (name, value) => {
   writeFileSync(file + '.tmp', text); renameSync(file + '.tmp', file);
   return {file: name, bytes: text.length, sha256: createHash('sha256').update(text).digest('hex')};
 };
-const [nms, nav, notamSummary, navSummary] = await Promise.all([nmsPayload(DB), navPayload(DB), nmsSummary(DB), navPayload(DB, undefined, {summaryOnly: true})]);
+const [nms, nav, notamSummary, navSummary] = await Promise.all([nmsPayload(DB, allCodes), navPayload(DB), nmsSummary(DB, allCodes), navPayload(DB, undefined, {summaryOnly: true})]);
 const files = [
   write('nms.json', nms),
   write('nav-warnings.json', nav),
-  write('update.json', {codes: batchCodes, sourceIds: navSources.map(s => s.id),
+  write('update.json', {codes: allCodes, sourceIds: navSources.map(s => s.id),
     notam: {statuses: notamSummary.statuses, count: notamSummary.count, fetchedAt: notamSummary.fetchedAt},
     nav: {sources: navSummary.sources, count: navSummary.items.length, checkedAt: navSummary.checkedAt, fetchedAt: navSummary.fetchedAt},
     refreshMinutes: 120}),
