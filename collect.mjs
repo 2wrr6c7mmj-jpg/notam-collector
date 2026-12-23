@@ -123,8 +123,13 @@ if (!args['export-only'] && !args['only-notam']) {
 }
 
 // The Pacific locations come last, after everything NOTAM Watch publishes; skipped when FAA itself was failing.
-if (!args['export-only'] && !args['only-nav'] && !args.codes && !faaStopped)
-  report.pacific = await collectPacific(env, fetcher, {pause, deadline, log});
+if (!args['export-only'] && !args['only-nav'] && !args.codes && !faaStopped) {
+  // Once the limit has passed, a location still being read asks for no further page (the process would wait for it).
+  let over = false;
+  const pages = faaRelayFetcher((...request) => over ? Promise.reject(new Error('deadline')) : globalThis.fetch(...request));
+  report.pacific = await collectPacific(env, pages, {pause, deadline, log});
+  over = true;
+}
 
 // Public payloads: byte-for-byte the same shape the Sites GET handlers return.
 mkdirSync(path.join(args.out, 'api'), {recursive: true});
@@ -141,9 +146,10 @@ const files = [
     notam: {statuses: notamSummary.statuses, count: notamSummary.count, fetchedAt: notamSummary.fetchedAt},
     nav: {sources: navSummary.sources, count: navSummary.items.length, checkedAt: navSummary.checkedAt, fetchedAt: navSummary.fetchedAt},
     refreshMinutes: 120}),
-  // Not part of the Sites API (pacific.mjs): read by observatory-data only.
-  write('nms-pacific.json', await pacificPayload(DB)),
 ];
+// Not part of the Sites API (pacific.mjs): read by observatory-data only. Whatever fails here, the files above are published.
+try { files.push(write('nms-pacific.json', await pacificPayload(DB))); }
+catch (error) { report.pacificFile = {error: String(error?.message || error).slice(0, 200)}; log('pacific-file', report.pacificFile); }
 report.finishedAt = Date.now(); report.files = files; report.faa = faaDiagnostics;
 report.totals = {notam: nms.items.length, nav: nav.items.length,
   notamErrors: Object.values(report.notam).filter(r => r.error).length,
