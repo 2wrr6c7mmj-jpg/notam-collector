@@ -1,36 +1,36 @@
 {
- "checkedCycle": "2026-11-26",
- "lastRead": "2026-12-02",
+ "checkedCycle": "2026-12-24",
+ "lastRead": "2026-12-24",
  "airac": {
-  "amdt": "12/26",
-  "effective": "2026-11-26"
+  "amdt": "13/26",
+  "effective": "2026-12-24"
  },
  "counts": {
   "areas": 579,
-  "routes": 540,
+  "routes": 539,
   "points": 3713,
   "navaids": 106
  },
  "documents": {
   "ENR 3.1.1": {
-   "etag": "\"9b65f2-65fea041104dd\"",
-   "lastModified": "Tue, 10 Nov 2026 11:02:35 GMT"
+   "etag": "\"a01dc1-65fe69ee226d4\"",
+   "lastModified": "Tue, 10 Nov 2026 06:59:33 GMT"
   },
   "ENR 3.1.2": {
-   "etag": "\"3ddfe1-65af32ff91b5e\"",
-   "lastModified": "Tue, 08 Sep 2026 06:53:08 GMT"
+   "etag": "\"3de30b-65f58d254a9a5\"",
+   "lastModified": "Tue, 03 Nov 2026 05:49:10 GMT"
   },
   "ENR 3.2": {
-   "etag": "\"a0101c-65b1f44541350\"",
-   "lastModified": "Thu, 10 Sep 2026 11:28:28 GMT"
+   "etag": "\"9ffce4-65f591440a661\"",
+   "lastModified": "Tue, 03 Nov 2026 06:07:36 GMT"
   },
   "ENR 3.3": {
-   "etag": "\"83236e-65af3f93a3d7a\"",
-   "lastModified": "Tue, 08 Sep 2026 07:49:25 GMT"
+   "etag": "\"65a392-65f5957cac608\"",
+   "lastModified": "Tue, 03 Nov 2026 06:26:29 GMT"
   },
   "ENR 4.1": {
-   "etag": "\"57f36-65d28b0cf1fca\"",
-   "lastModified": "Tue, 06 Oct 2026 09:33:26 GMT"
+   "etag": "\"58202-65f59641c460f\"",
+   "lastModified": "Tue, 03 Nov 2026 06:29:56 GMT"
   },
   "ENR 5.1": {
    "etag": "\"764c57-651e6e03481ae\"",
