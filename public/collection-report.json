@@ -1,0 +1,1910 @@
+{
+ "startedAt": 1798317035229,
+ "notam": {
+  "RJJJ": {
+   "count": 957,
+   "fetchedAt": 1798317036561,
+   "error": null
+  },
+  "RJSM": {
+   "count": 70,
+   "fetchedAt": 1798317039235,
+   "error": null
+  },
+  "RJCJ": {
+   "count": 45,
+   "fetchedAt": 1798317041602,
+   "error": null
+  },
+  "RJTY": {
+   "count": 23,
+   "fetchedAt": 1798317043978,
+   "error": null
+  },
+  "RJTA": {
+   "count": 9,
+   "fetchedAt": 1798317046301,
+   "error": null
+  },
+  "RJOI": {
+   "count": 22,
+   "fetchedAt": 1798317048634,
+   "error": null
+  },
+  "RODN": {
+   "count": 80,
+   "fetchedAt": 1798317050893,
+   "error": null
+  },
+  "ROTM": {
+   "count": 20,
+   "fetchedAt": 1798317053139,
+   "error": null
+  },
+  "ROAH": {
+   "count": 58,
+   "fetchedAt": 1798317055487,
+   "error": null
+  },
+  "RJAH": {
+   "count": 11,
+   "fetchedAt": 1798317057836,
+   "error": null
+  },
+  "RJST": {
+   "count": 0,
+   "fetchedAt": 1798317060157,
+   "error": null
+  },
+  "RJTJ": {
+   "count": 0,
+   "fetchedAt": 1798317062487,
+   "error": null
+  },
+  "RJNG": {
+   "count": 0,
+   "fetchedAt": 1798317064818,
+   "error": null
+  },
+  "RJNK": {
+   "count": 20,
+   "fetchedAt": 1798317067157,
+   "error": null
+  },
+  "RJNH": {
+   "count": 0,
+   "fetchedAt": 1798317069388,
+   "error": null
+  },
+  "RJFY": {
+   "count": 0,
+   "fetchedAt": 1798317071674,
+   "error": null
+  },
+  "RJFN": {
+   "count": 1,
+   "fetchedAt": 1798317073999,
+   "error": null
+  },
+  "RJFZ": {
+   "count": 0,
+   "fetchedAt": 1798317076188,
+   "error": null
+  },
+  "RJFA": {
+   "count": 0,
+   "fetchedAt": 1798317078370,
+   "error": null
+  },
+  "RJOH": {
+   "count": 13,
+   "fetchedAt": 1798317080600,
+   "error": null
+  },
+  "RJNA": {
+   "count": 6,
+   "fetchedAt": 1798317082932,
+   "error": null
+  },
+  "ZYSH": {
+   "count": 13,
+   "fetchedAt": 1798317085268,
+   "error": null
+  },
+  "ZBPE": {
+   "count": 8,
+   "fetchedAt": 1798317087499,
+   "error": null
+  },
+  "ZSHA": {
+   "count": 20,
+   "fetchedAt": 1798317089731,
+   "error": null
+  },
+  "ZGZU": {
+   "count": 9,
+   "fetchedAt": 1798317091967,
+   "error": null
+  },
+  "ZPKM": {
+   "count": 18,
+   "fetchedAt": 1798317094322,
+   "error": null
+  },
+  "ZHWH": {
+   "count": 6,
+   "fetchedAt": 1798317096556,
+   "error": null
+  },
+  "ZLHW": {
+   "count": 10,
+   "fetchedAt": 1798317098782,
+   "error": null
+  },
+  "ZWUQ": {
+   "count": 14,
+   "fetchedAt": 1798317101006,
+   "error": null
+  },
+  "ZJSA": {
+   "count": 5,
+   "fetchedAt": 1798317103337,
+   "error": null
+  },
+  "RCAA": {
+   "count": 429,
+   "fetchedAt": 1798317105832,
+   "error": null
+  },
+  "RCPO": {
+   "count": 2,
+   "fetchedAt": 1798317108319,
+   "error": null
+  },
+  "RCMQ": {
+   "count": 21,
+   "fetchedAt": 1798317110542,
+   "error": null
+  },
+  "RCKU": {
+   "count": 18,
+   "fetchedAt": 1798317112873,
+   "error": null
+  },
+  "RCSQ": {
+   "count": 0,
+   "fetchedAt": 1798317115170,
+   "error": null
+  },
+  "RCNN": {
+   "count": 38,
+   "fetchedAt": 1798317117405,
+   "error": null
+  },
+  "RCDC": {
+   "count": 8,
+   "fetchedAt": 1798317119742,
+   "error": null
+  },
+  "RCSS": {
+   "count": 159,
+   "fetchedAt": 1798317122104,
+   "error": null
+  },
+  "RCQS": {
+   "count": 0,
+   "fetchedAt": 1798317124474,
+   "error": null
+  },
+  "RCYU": {
+   "count": 36,
+   "fetchedAt": 1798317126803,
+   "error": null
+  },
+  "RCAY": {
+   "count": 3,
+   "fetchedAt": 1798317129059,
+   "error": null
+  },
+  "RCQC": {
+   "count": 6,
+   "fetchedAt": 1798317131431,
+   "error": null
+  },
+  "RKRR": {
+   "count": 389,
+   "fetchedAt": 1798317133897,
+   "error": null
+  },
+  "RKSO": {
+   "count": 31,
+   "fetchedAt": 1798317136350,
+   "error": null
+  },
+  "RKJK": {
+   "count": 32,
+   "fetchedAt": 1798317138793,
+   "error": null
+  },
+  "RKSG": {
+   "count": 18,
+   "fetchedAt": 1798317141024,
+   "error": null
+  },
+  "RKTI": {
+   "count": 1,
+   "fetchedAt": 1798317143246,
+   "error": null
+  },
+  "RKTU": {
+   "count": 6,
+   "fetchedAt": 1798317145576,
+   "error": null
+  },
+  "RKSW": {
+   "count": 1,
+   "fetchedAt": 1798317147904,
+   "error": null
+  },
+  "RKTP": {
+   "count": 1,
+   "fetchedAt": 1798317150136,
+   "error": null
+  },
+  "RKTY": {
+   "count": 1,
+   "fetchedAt": 1798317152358,
+   "error": null
+  },
+  "RKSM": {
+   "count": 8,
+   "fetchedAt": 1798317154595,
+   "error": null
+  },
+  "RKPE": {
+   "count": 0,
+   "fetchedAt": 1798317156893,
+   "error": null
+  },
+  "RKTE": {
+   "count": 0,
+   "fetchedAt": 1798317159082,
+   "error": null
+  },
+  "RKTN": {
+   "count": 3,
+   "fetchedAt": 1798317161401,
+   "error": null
+  },
+  "RKNN": {
+   "count": 1,
+   "fetchedAt": 1798317163741,
+   "error": null
+  },
+  "ZKKP": {
+   "count": 1,
+   "fetchedAt": 1798317165964,
+   "error": null
+  },
+  "ZKPY": {
+   "count": 9,
+   "fetchedAt": 1798317168284,
+   "error": null
+  },
+  "ZKWS": {
+   "count": 0,
+   "fetchedAt": 1798317170581,
+   "error": null
+  },
+  "RPHI": {
+   "count": 99,
+   "fetchedAt": 1798317172938,
+   "error": null
+  },
+  "RPLC": {
+   "count": 37,
+   "fetchedAt": 1798317175206,
+   "error": null
+  },
+  "RPLB": {
+   "count": 7,
+   "fetchedAt": 1798317177540,
+   "error": null
+  },
+  "RPVP": {
+   "count": 9,
+   "fetchedAt": 1798317179893,
+   "error": null
+  },
+  "RPVM": {
+   "count": 19,
+   "fetchedAt": 1798317182234,
+   "error": null
+  },
+  "RPLS": {
+   "count": 13,
+   "fetchedAt": 1798317184464,
+   "error": null
+  },
+  "RPMZ": {
+   "count": 8,
+   "fetchedAt": 1798317186704,
+   "error": null
+  },
+  "RPML": {
+   "count": 2,
+   "fetchedAt": 1798317188938,
+   "error": null
+  },
+  "RPMD": {
+   "count": 6,
+   "fetchedAt": 1798317191483,
+   "error": null
+  },
+  "RPUT": {
+   "count": 2,
+   "fetchedAt": 1798317193710,
+   "error": null
+  },
+  "RPUY": {
+   "count": 11,
+   "fetchedAt": 1798317195938,
+   "error": null
+  },
+  "RPVI": {
+   "count": 4,
+   "fetchedAt": 1798317198161,
+   "error": null
+  },
+  "RPMC": {
+   "count": 2,
+   "fetchedAt": 1798317200385,
+   "error": null
+  },
+  "UHHH": {
+   "count": 154,
+   "fetchedAt": 1798317202785,
+   "error": null
+  },
+  "UHMM": {
+   "count": 108,
+   "fetchedAt": 1798317205229,
+   "error": null
+  },
+  "UEEE": {
+   "count": 56,
+   "fetchedAt": 1798317207678,
+   "error": null
+  },
+  "UIII": {
+   "count": 74,
+   "fetchedAt": 1798317210048,
+   "error": null
+  },
+  "UHWW": {
+   "count": 10,
+   "fetchedAt": 1798317212295,
+   "error": null
+  },
+  "UHSS": {
+   "count": 17,
+   "fetchedAt": 1798317214625,
+   "error": null
+  },
+  "UHPP": {
+   "count": 8,
+   "fetchedAt": 1798317216955,
+   "error": null
+  },
+  "UHMA": {
+   "count": 5,
+   "fetchedAt": 1798317219236,
+   "error": null
+  },
+  "KZAK": {
+   "count": 41,
+   "fetchedAt": 1798317277046,
+   "error": null
+  },
+  "PGZU": {
+   "count": 4,
+   "fetchedAt": 1798317279283,
+   "error": null
+  },
+  "PGUM": {
+   "count": 7,
+   "fetchedAt": 1798317281538,
+   "error": null
+  },
+  "VHHK": {
+   "count": 9,
+   "fetchedAt": 1798317283895,
+   "error": null
+  },
+  "VVHM": {
+   "count": 8,
+   "fetchedAt": 1798317286123,
+   "error": null
+  },
+  "VVHN": {
+   "count": 12,
+   "fetchedAt": 1798317288359,
+   "error": null
+  },
+  "VDPF": {
+   "count": 10,
+   "fetchedAt": 1798317290741,
+   "error": null
+  },
+  "WSJC": {
+   "count": 176,
+   "fetchedAt": 1798317293179,
+   "error": null
+  },
+  "WBFC": {
+   "count": 73,
+   "fetchedAt": 1798317295562,
+   "error": null
+  },
+  "ZMUB": {
+   "count": 5,
+   "fetchedAt": 1798317297912,
+   "error": null
+  },
+  "PGUA": {
+   "count": 44,
+   "fetchedAt": 1798317300142,
+   "error": null
+  },
+  "PGSN": {
+   "count": 22,
+   "fetchedAt": 1798317302494,
+   "error": null
+  },
+  "PGRO": {
+   "count": 10,
+   "fetchedAt": 1798317304843,
+   "error": null
+  },
+  "RJAW": {
+   "count": 10,
+   "fetchedAt": 1798317307201,
+   "error": null
+  },
+  "RJTT": {
+   "count": 149,
+   "fetchedAt": 1798317309611,
+   "error": null
+  },
+  "RJAA": {
+   "count": 53,
+   "fetchedAt": 1798317311875,
+   "error": null
+  },
+  "RJBB": {
+   "count": 52,
+   "fetchedAt": 1798317314225,
+   "error": null
+  },
+  "RJCC": {
+   "count": 31,
+   "fetchedAt": 1798317316567,
+   "error": null
+  },
+  "RJFF": {
+   "count": 48,
+   "fetchedAt": 1798317318919,
+   "error": null
+  },
+  "RJGG": {
+   "count": 68,
+   "fetchedAt": 1798317321319,
+   "error": null
+  },
+  "RJOO": {
+   "count": 45,
+   "fetchedAt": 1798317323658,
+   "error": null
+  },
+  "RJBE": {
+   "count": 3,
+   "fetchedAt": 1798317325887,
+   "error": null
+  },
+  "RJSS": {
+   "count": 6,
+   "fetchedAt": 1798317328233,
+   "error": null
+  },
+  "RJCH": {
+   "count": 10,
+   "fetchedAt": 1798317330569,
+   "error": null
+  },
+  "RJFT": {
+   "count": 12,
+   "fetchedAt": 1798317332896,
+   "error": null
+  },
+  "RJFK": {
+   "count": 5,
+   "fetchedAt": 1798317335236,
+   "error": null
+  },
+  "RJFM": {
+   "count": 7,
+   "fetchedAt": 1798317337462,
+   "error": null
+  },
+  "RJFU": {
+   "count": 8,
+   "fetchedAt": 1798317339686,
+   "error": null
+  },
+  "RJFR": {
+   "count": 24,
+   "fetchedAt": 1798317341970,
+   "error": null
+  },
+  "RJOT": {
+   "count": 5,
+   "fetchedAt": 1798317344292,
+   "error": null
+  },
+  "RJOM": {
+   "count": 8,
+   "fetchedAt": 1798317346516,
+   "error": null
+  },
+  "RJOA": {
+   "count": 16,
+   "fetchedAt": 1798317348752,
+   "error": null
+  },
+  "RJOB": {
+   "count": 3,
+   "fetchedAt": 1798317350983,
+   "error": null
+  },
+  "RJNT": {
+   "count": 11,
+   "fetchedAt": 1798317353314,
+   "error": null
+  },
+  "RJSN": {
+   "count": 6,
+   "fetchedAt": 1798317355584,
+   "error": null
+  },
+  "RJCB": {
+   "count": 4,
+   "fetchedAt": 1798317357812,
+   "error": null
+  },
+  "RJCK": {
+   "count": 9,
+   "fetchedAt": 1798317360135,
+   "error": null
+  },
+  "RJEC": {
+   "count": 5,
+   "fetchedAt": 1798317362519,
+   "error": null
+  },
+  "ROIG": {
+   "count": 1,
+   "fetchedAt": 1798317364835,
+   "error": null
+  },
+  "ROMY": {
+   "count": 4,
+   "fetchedAt": 1798317367056,
+   "error": null
+  },
+  "RORS": {
+   "count": 4,
+   "fetchedAt": 1798317369390,
+   "error": null
+  },
+  "ROKJ": {
+   "count": 1,
+   "fetchedAt": 1798317371760,
+   "error": null
+  },
+  "ZBAA": {
+   "count": 48,
+   "fetchedAt": 1798317373993,
+   "error": null
+  },
+  "ZBAD": {
+   "count": 47,
+   "fetchedAt": 1798317376232,
+   "error": null
+  },
+  "ZBTJ": {
+   "count": 3,
+   "fetchedAt": 1798317378458,
+   "error": null
+  },
+  "ZSPD": {
+   "count": 32,
+   "fetchedAt": 1798317380785,
+   "error": null
+  },
+  "ZSSS": {
+   "count": 24,
+   "fetchedAt": 1798317383026,
+   "error": null
+  },
+  "ZGGG": {
+   "count": 26,
+   "fetchedAt": 1798317385458,
+   "error": null
+  },
+  "ZGSZ": {
+   "count": 31,
+   "fetchedAt": 1798317387827,
+   "error": null
+  },
+  "ZUUU": {
+   "count": 29,
+   "fetchedAt": 1798317390165,
+   "error": null
+  },
+  "ZUTF": {
+   "count": 31,
+   "fetchedAt": 1798317392399,
+   "error": null
+  },
+  "ZUCK": {
+   "count": 29,
+   "fetchedAt": 1798317394735,
+   "error": null
+  },
+  "ZSHC": {
+   "count": 10,
+   "fetchedAt": 1798317397095,
+   "error": null
+  },
+  "ZSNJ": {
+   "count": 12,
+   "fetchedAt": 1798317399334,
+   "error": null
+  },
+  "ZSQD": {
+   "count": 6,
+   "fetchedAt": 1798317401551,
+   "error": null
+  },
+  "ZYTL": {
+   "count": 0,
+   "fetchedAt": 1798317403948,
+   "error": null
+  },
+  "ZYTX": {
+   "count": 6,
+   "fetchedAt": 1798317406174,
+   "error": null
+  },
+  "ZYHB": {
+   "count": 2,
+   "fetchedAt": 1798317408497,
+   "error": null
+  },
+  "ZSAM": {
+   "count": 9,
+   "fetchedAt": 1798317410726,
+   "error": null
+  },
+  "ZSFZ": {
+   "count": 13,
+   "fetchedAt": 1798317412954,
+   "error": null
+  },
+  "ZJHK": {
+   "count": 18,
+   "fetchedAt": 1798317415284,
+   "error": null
+  },
+  "ZJSY": {
+   "count": 10,
+   "fetchedAt": 1798317417513,
+   "error": null
+  },
+  "ZHHH": {
+   "count": 10,
+   "fetchedAt": 1798317419840,
+   "error": null
+  },
+  "ZLXY": {
+   "count": 18,
+   "fetchedAt": 1798317422169,
+   "error": null
+  },
+  "ZPPP": {
+   "count": 53,
+   "fetchedAt": 1798317424409,
+   "error": null
+  },
+  "ZWWW": {
+   "count": 13,
+   "fetchedAt": 1798317426775,
+   "error": null
+  },
+  "VHHH": {
+   "count": 16,
+   "fetchedAt": 1798317429177,
+   "error": null
+  },
+  "VMMC": {
+   "count": 9,
+   "fetchedAt": 1798317431406,
+   "error": null
+  },
+  "RCTP": {
+   "count": 58,
+   "fetchedAt": 1798317433646,
+   "error": null
+  },
+  "RCKH": {
+   "count": 55,
+   "fetchedAt": 1798317436017,
+   "error": null
+  },
+  "RCFN": {
+   "count": 13,
+   "fetchedAt": 1798317438363,
+   "error": null
+  },
+  "RCBS": {
+   "count": 9,
+   "fetchedAt": 1798317440586,
+   "error": null
+  },
+  "RCFG": {
+   "count": 0,
+   "fetchedAt": 1798317442846,
+   "error": null
+  },
+  "RCMT": {
+   "count": 0,
+   "fetchedAt": 1798317445061,
+   "error": null
+  },
+  "RCLY": {
+   "count": 2,
+   "fetchedAt": 1798317447383,
+   "error": null
+  },
+  "RCGI": {
+   "count": 14,
+   "fetchedAt": 1798317449708,
+   "error": null
+  },
+  "RCKW": {
+   "count": 19,
+   "fetchedAt": 1798317451939,
+   "error": null
+  },
+  "RKSI": {
+   "count": 2,
+   "fetchedAt": 1798317454192,
+   "error": null
+  },
+  "RKSS": {
+   "count": 8,
+   "fetchedAt": 1798317456415,
+   "error": null
+  },
+  "RKPC": {
+   "count": 4,
+   "fetchedAt": 1798317458744,
+   "error": null
+  },
+  "RKPK": {
+   "count": 13,
+   "fetchedAt": 1798317461072,
+   "error": null
+  },
+  "RKNY": {
+   "count": 2,
+   "fetchedAt": 1798317463396,
+   "error": null
+  },
+  "RKJB": {
+   "count": 9,
+   "fetchedAt": 1798317465714,
+   "error": null
+  },
+  "RKPU": {
+   "count": 3,
+   "fetchedAt": 1798317467940,
+   "error": null
+  },
+  "RKTH": {
+   "count": 4,
+   "fetchedAt": 1798317470258,
+   "error": null
+  },
+  "RPLL": {
+   "count": 48,
+   "fetchedAt": 1798317472611,
+   "error": null
+  },
+  "UHBB": {
+   "count": 18,
+   "fetchedAt": 1798317474879,
+   "error": null
+  },
+  "VVTS": {
+   "count": 7,
+   "fetchedAt": 1798317477107,
+   "error": null
+  },
+  "VVNB": {
+   "count": 9,
+   "fetchedAt": 1798317479329,
+   "error": null
+  },
+  "VVDN": {
+   "count": 6,
+   "fetchedAt": 1798317481551,
+   "error": null
+  },
+  "VVCR": {
+   "count": 3,
+   "fetchedAt": 1798317483786,
+   "error": null
+  },
+  "WSSS": {
+   "count": 22,
+   "fetchedAt": 1798317486008,
+   "error": null
+  },
+  "ZMCK": {
+   "count": 0,
+   "fetchedAt": 1798317488253,
+   "error": null
+  }
+ },
+ "nav": {
+  "ph-namria": {
+   "state": "partial",
+   "count": 98,
+   "fetchedAt": 1798317221346,
+   "detail": "公式 JSON 本文 98件。日時の一部未確定 62件。公式掲載件数は有効件数と異なります。取消・全件網羅は原文確認が必要。"
+  },
+  "tw-fisheries": {
+   "state": "partial",
+   "count": 390,
+   "fetchedAt": 1796827362934,
+   "detail": "新規取得の2時間間隔で待機中。次回受付 2026-12-26T20:43:42.819Z。保存済み資料を保持。"
+  },
+  "jcg-navarea11": {
+   "state": "partial",
+   "count": 30,
+   "fetchedAt": 1798317221344,
+   "detail": "NAVAREA XI当年優先取得。過年度は8/9年目を順次取得中。未確認年の前回データを保持。2016年以前・各国沿岸警報は対象外。日本は公表・調整国。"
+  },
+  "ln": {
+   "state": "partial",
+   "count": 251,
+   "fetchedAt": 1798310630875,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:43:50.871Z。保存済み原文を保持。"
+  },
+  "tj": {
+   "state": "partial",
+   "count": 240,
+   "fetchedAt": 1798310636881,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:43:56.878Z。保存済み原文を保持。"
+  },
+  "hb": {
+   "state": "partial",
+   "count": 273,
+   "fetchedAt": 1798310638025,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:43:58.022Z。保存済み原文を保持。"
+  },
+  "sd": {
+   "state": "partial",
+   "count": 503,
+   "fetchedAt": 1798310642776,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:02.770Z。保存済み原文を保持。"
+  },
+  "lyg": {
+   "state": "partial",
+   "count": 156,
+   "fetchedAt": 1798310643788,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:03.785Z。保存済み原文を保持。"
+  },
+  "js": {
+   "state": "partial",
+   "count": 60,
+   "fetchedAt": 1798310658323,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:18.320Z。保存済み原文を保持。"
+  },
+  "sh": {
+   "state": "partial",
+   "count": 467,
+   "fetchedAt": 1798310659037,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:19.033Z。保存済み原文を保持。"
+  },
+  "zj": {
+   "state": "partial",
+   "count": 377,
+   "fetchedAt": 1798310663590,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:23.586Z。保存済み原文を保持。"
+  },
+  "fj": {
+   "state": "partial",
+   "count": 150,
+   "fetchedAt": 1798310664264,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:24.261Z。保存済み原文を保持。"
+  },
+  "gd": {
+   "state": "partial",
+   "count": 492,
+   "fetchedAt": 1798310668980,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:28.977Z。保存済み原文を保持。"
+  },
+  "sz": {
+   "state": "partial",
+   "count": 82,
+   "fetchedAt": 1798310669929,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:29.926Z。保存済み原文を保持。"
+  },
+  "gx": {
+   "state": "partial",
+   "count": 83,
+   "fetchedAt": 1798310674251,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:34.248Z。保存済み原文を保持。"
+  },
+  "hn": {
+   "state": "partial",
+   "count": 223,
+   "fetchedAt": 1798310676634,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:36.631Z。保存済み原文を保持。"
+  },
+  "cj": {
+   "state": "partial",
+   "count": 276,
+   "fetchedAt": 1798310679147,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:39.143Z。保存済み原文を保持。"
+  },
+  "js-local": {
+   "state": "partial",
+   "count": 43,
+   "fetchedAt": 1798310682073,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:42.070Z。保存済み原文を保持。"
+  },
+  "jx-local": {
+   "state": "partial",
+   "count": 40,
+   "fetchedAt": 1798310686208,
+   "detail": "地域別の取得間隔で待機中。次回受付 2026-12-26T20:44:46.205Z。保存済み原文を保持。"
+  },
+  "kr-gicoms": {
+   "state": "error",
+   "count": 53,
+   "fetchedAt": 1798303401893,
+   "detail": "公式サイト取得失敗: The operation was aborted due to timeout。保存済み情報を維持。"
+  },
+  "js-web": {
+   "state": "partial",
+   "count": 48,
+   "fetchedAt": 1798317234707,
+   "detail": "1ページ確認・本文取得2件・保存済み掲載5件・本文失敗1件・再試行待ち1件・本文診断 /art/2026/11/20/art_75_1621255.html: 警告本文を確認できません。全分支局の網羅は未確認"
+  },
+  "zj-web": {
+   "state": "partial",
+   "count": 373,
+   "fetchedAt": 1798317223065,
+   "detail": "3ページ確認・本文取得38件・保存済み掲載20件・本文失敗2件・本文待ち16件・再試行待ち2件・未確認ページあり・本文診断 /ZJ/wszw/bmcx/hsskcx/hxjg/202602/t20260224_13267.html: The operation was aborted due to timeout; /ZJ/wszw/bmcx/hsskcx/hxjg/202602/t20260222_13257.html: The operation was aborted due to timeout。全分支局の網羅は未確認"
+  },
+  "hlj": {
+   "state": "error",
+   "count": 20,
+   "fetchedAt": 1798303493402,
+   "detail": "0ページ確認・本文取得0件・保存済み掲載0件・本文待ち2件・再試行待ち5件・未確認ページあり・fetch failed。取得できた原文と前回データを保持。全分支局の網羅は未確認"
+  },
+  "cj-web": {
+   "state": "partial",
+   "count": 260,
+   "fetchedAt": 1798317237419,
+   "detail": "6ページ確認・本文取得36件・保存済み掲載6件・本文失敗4件・本文待ち3件・再試行待ち12件・未確認ページあり・本文診断 /xxgk/xxgkml/hxtg/202612/t20261225_3639722_slhxq.shtml: fetch failed; /xxgk/xxgkml/hxtg/202612/t20261202_3629758_slhxq.shtml: 公式サイト HTTP 404; /xxgk/xxgkml/hxtg/202612/t20261201_3629195_slhxq.shtml: 公式サイト HTTP 404。全分支局の網羅は未確認"
+  },
+  "tw-moa-ship": {
+   "state": "error",
+   "count": 2030,
+   "fetchedAt": 1797885651077,
+   "detail": "The operation was aborted due to timeout。警告0件とは確認できません。保存分を保持。"
+  },
+  "navarea-x": {
+   "state": "ok",
+   "count": 31,
+   "fetchedAt": 1798317254762
+  },
+  "navarea-xiv": {
+   "state": "error",
+   "count": 0,
+   "fetchedAt": null,
+   "detail": "NAVAREA取得未確認。原文を保持。"
+  },
+  "navarea-ix": {
+   "state": "error",
+   "count": 100,
+   "fetchedAt": 1796920864753,
+   "detail": "NAVAREA取得未確認。原文を保持。"
+  },
+  "nga-hydropac": {
+   "state": "ok",
+   "count": 25,
+   "fetchedAt": 1798317256734
+  },
+  "my-jlm": {
+   "state": "ok",
+   "count": 4,
+   "fetchedAt": 1798317257159
+  },
+  "tw-motc": {
+   "state": "partial",
+   "count": 135,
+   "fetchedAt": 1798317249667,
+   "detail": "最新一覧15件。本文確認6件。全添付の意味解析は未完了。取得失敗4件。初回ページのみで全公告網羅ではありません。"
+  }
+ },
+ "network": {
+  "www1.kaiho.mlit.go.jp": {
+   "requests": 4,
+   "ok": 4,
+   "status": {},
+   "errors": {}
+  },
+  "geoportal.gov.ph": {
+   "requests": 1,
+   "ok": 1,
+   "status": {},
+   "errors": {}
+  },
+  "www.gicoms.go.kr": {
+   "requests": 1,
+   "ok": 0,
+   "status": {},
+   "errors": {
+    "TimeoutError": 1
+   }
+  },
+  "www.zj.msa.gov.cn": {
+   "requests": 43,
+   "ok": 41,
+   "status": {},
+   "errors": {
+    "TimeoutError": 2
+   }
+  },
+  "www.js.msa.gov.cn": {
+   "requests": 4,
+   "ok": 4,
+   "status": {},
+   "errors": {}
+  },
+  "cj.msa.gov.cn": {
+   "requests": 47,
+   "ok": 43,
+   "status": {
+    "404": 3
+   },
+   "errors": {
+    "ETIMEDOUT": 1
+   }
+  },
+  "hlj.msa.gov.cn": {
+   "requests": 1,
+   "ok": 0,
+   "status": {},
+   "errors": {
+    "ETIMEDOUT": 1
+   }
+  },
+  "data.moa.gov.tw": {
+   "requests": 1,
+   "ok": 0,
+   "status": {},
+   "errors": {
+    "TimeoutError": 1
+   }
+  },
+  "www.motcmpb.gov.tw": {
+   "requests": 4,
+   "ok": 3,
+   "status": {},
+   "errors": {
+    "ETIMEDOUT": 1
+   }
+  },
+  "aton.motcmpb.gov.tw": {
+   "requests": 3,
+   "ok": 0,
+   "status": {},
+   "errors": {
+    "TimeoutError": 3
+   }
+  },
+  "www.operations.amsa.gov.au": {
+   "requests": 1,
+   "ok": 1,
+   "status": {},
+   "errors": {}
+  },
+  "hydrography.paknavy.gov.pk": {
+   "requests": 1,
+   "ok": 0,
+   "status": {
+    "503": 1
+   },
+   "errors": {}
+  },
+  "msi.nga.mil": {
+   "requests": 1,
+   "ok": 1,
+   "status": {},
+   "errors": {}
+  },
+  "www.marine.gov.my": {
+   "requests": 1,
+   "ok": 1,
+   "status": {},
+   "errors": {}
+  },
+  "api-nms.aim.faa.gov": {
+   "requests": 3,
+   "ok": 3,
+   "status": {},
+   "errors": {}
+  }
+ },
+ "pacific": {
+  "KZAK": {
+   "count": 41,
+   "fetchedAt": 1798317277046,
+   "error": null
+  },
+  "PGZU": {
+   "count": 4,
+   "fetchedAt": 1798317279283,
+   "error": null
+  },
+  "PGUM": {
+   "count": 7,
+   "fetchedAt": 1798317281538,
+   "error": null
+  }
+ },
+ "aviation": {
+  "state": "ok",
+  "locations": 173,
+  "ok": 173
+ },
+ "finishedAt": 1798317493269,
+ "files": [
+  {
+   "file": "nms.json",
+   "bytes": 9338329,
+   "sha256": "fbaa8956030832b7bbb5432519ffbab8c81df7944df6ff126d620e32d136d269"
+  },
+  {
+   "file": "nav-warnings.json",
+   "bytes": 10514880,
+   "sha256": "f230baa9445ba2939b15f4915b890ae7505b1f74f9a7d124ab88b4c5e8c02a1c"
+  },
+  {
+   "file": "update.json",
+   "bytes": 287155,
+   "sha256": "77ffe96f0fd5e3451b107905ff140eae1fbad56aedbad65badb0f0200b33cb8b"
+  },
+  {
+   "file": "nms-pacific.json",
+   "bytes": 36440,
+   "sha256": "6269bba1e57135ef0bdb83be0e15bd671c61c9dad4aecf2da33d65191e0b0ce8"
+  }
+ ],
+ "faa": {
+  "RJJJ": {
+   "ok": true,
+   "features": 957
+  },
+  "RJSM": {
+   "ok": true,
+   "features": 70
+  },
+  "RJCJ": {
+   "ok": true,
+   "features": 45
+  },
+  "RJTY": {
+   "ok": true,
+   "features": 23
+  },
+  "RJTA": {
+   "ok": true,
+   "features": 9
+  },
+  "RJOI": {
+   "ok": true,
+   "features": 22
+  },
+  "RODN": {
+   "ok": true,
+   "features": 80
+  },
+  "ROTM": {
+   "ok": true,
+   "features": 20
+  },
+  "ROAH": {
+   "ok": true,
+   "features": 58
+  },
+  "RJAH": {
+   "ok": true,
+   "features": 11
+  },
+  "RJST": {
+   "ok": true,
+   "features": 0
+  },
+  "RJTJ": {
+   "ok": true,
+   "features": 0
+  },
+  "RJNG": {
+   "ok": true,
+   "features": 0
+  },
+  "RJNK": {
+   "ok": true,
+   "features": 20
+  },
+  "RJNH": {
+   "ok": true,
+   "features": 0
+  },
+  "RJFY": {
+   "ok": true,
+   "features": 0
+  },
+  "RJFN": {
+   "ok": true,
+   "features": 1
+  },
+  "RJFZ": {
+   "ok": true,
+   "features": 0
+  },
+  "RJFA": {
+   "ok": true,
+   "features": 0
+  },
+  "RJOH": {
+   "ok": true,
+   "features": 13
+  },
+  "RJNA": {
+   "ok": true,
+   "features": 6
+  },
+  "ZYSH": {
+   "ok": true,
+   "features": 13
+  },
+  "ZBPE": {
+   "ok": true,
+   "features": 8
+  },
+  "ZSHA": {
+   "ok": true,
+   "features": 20
+  },
+  "ZGZU": {
+   "ok": true,
+   "features": 9
+  },
+  "ZPKM": {
+   "ok": true,
+   "features": 18
+  },
+  "ZHWH": {
+   "ok": true,
+   "features": 6
+  },
+  "ZLHW": {
+   "ok": true,
+   "features": 10
+  },
+  "ZWUQ": {
+   "ok": true,
+   "features": 14
+  },
+  "ZJSA": {
+   "ok": true,
+   "features": 5
+  },
+  "RCAA": {
+   "ok": true,
+   "features": 429
+  },
+  "RCPO": {
+   "ok": true,
+   "features": 2
+  },
+  "RCMQ": {
+   "ok": true,
+   "features": 21
+  },
+  "RCKU": {
+   "ok": true,
+   "features": 18
+  },
+  "RCSQ": {
+   "ok": true,
+   "features": 0
+  },
+  "RCNN": {
+   "ok": true,
+   "features": 38
+  },
+  "RCDC": {
+   "ok": true,
+   "features": 8
+  },
+  "RCSS": {
+   "ok": true,
+   "features": 159
+  },
+  "RCQS": {
+   "ok": true,
+   "features": 0
+  },
+  "RCYU": {
+   "ok": true,
+   "features": 36
+  },
+  "RCAY": {
+   "ok": true,
+   "features": 3
+  },
+  "RCQC": {
+   "ok": true,
+   "features": 6
+  },
+  "RKRR": {
+   "ok": true,
+   "features": 389
+  },
+  "RKSO": {
+   "ok": true,
+   "features": 31
+  },
+  "RKJK": {
+   "ok": true,
+   "features": 32
+  },
+  "RKSG": {
+   "ok": true,
+   "features": 18
+  },
+  "RKTI": {
+   "ok": true,
+   "features": 1
+  },
+  "RKTU": {
+   "ok": true,
+   "features": 6
+  },
+  "RKSW": {
+   "ok": true,
+   "features": 1
+  },
+  "RKTP": {
+   "ok": true,
+   "features": 1
+  },
+  "RKTY": {
+   "ok": true,
+   "features": 1
+  },
+  "RKSM": {
+   "ok": true,
+   "features": 8
+  },
+  "RKPE": {
+   "ok": true,
+   "features": 0
+  },
+  "RKTE": {
+   "ok": true,
+   "features": 0
+  },
+  "RKTN": {
+   "ok": true,
+   "features": 3
+  },
+  "RKNN": {
+   "ok": true,
+   "features": 1
+  },
+  "ZKKP": {
+   "ok": true,
+   "features": 1
+  },
+  "ZKPY": {
+   "ok": true,
+   "features": 9
+  },
+  "ZKWS": {
+   "ok": true,
+   "features": 0
+  },
+  "RPHI": {
+   "ok": true,
+   "features": 99
+  },
+  "RPLC": {
+   "ok": true,
+   "features": 37
+  },
+  "RPLB": {
+   "ok": true,
+   "features": 7
+  },
+  "RPVP": {
+   "ok": true,
+   "features": 9
+  },
+  "RPVM": {
+   "ok": true,
+   "features": 19
+  },
+  "RPLS": {
+   "ok": true,
+   "features": 13
+  },
+  "RPMZ": {
+   "ok": true,
+   "features": 8
+  },
+  "RPML": {
+   "ok": true,
+   "features": 2
+  },
+  "RPMD": {
+   "ok": true,
+   "features": 6
+  },
+  "RPUT": {
+   "ok": true,
+   "features": 2
+  },
+  "RPUY": {
+   "ok": true,
+   "features": 11
+  },
+  "RPVI": {
+   "ok": true,
+   "features": 4
+  },
+  "RPMC": {
+   "ok": true,
+   "features": 2
+  },
+  "UHHH": {
+   "ok": true,
+   "features": 154
+  },
+  "UHMM": {
+   "ok": true,
+   "features": 108
+  },
+  "UEEE": {
+   "ok": true,
+   "features": 56
+  },
+  "UIII": {
+   "ok": true,
+   "features": 74
+  },
+  "UHWW": {
+   "ok": true,
+   "features": 10
+  },
+  "UHSS": {
+   "ok": true,
+   "features": 17
+  },
+  "UHPP": {
+   "ok": true,
+   "features": 8
+  },
+  "UHMA": {
+   "ok": true,
+   "features": 5
+  },
+  "KZAK": {
+   "ok": true,
+   "features": 48
+  },
+  "PGZU": {
+   "ok": true,
+   "features": 5
+  },
+  "PGUM": {
+   "ok": true,
+   "features": 8
+  },
+  "VHHK": {
+   "ok": true,
+   "features": 9
+  },
+  "VVHM": {
+   "ok": true,
+   "features": 8
+  },
+  "VVHN": {
+   "ok": true,
+   "features": 12
+  },
+  "VDPF": {
+   "ok": true,
+   "features": 10
+  },
+  "WSJC": {
+   "ok": true,
+   "features": 176
+  },
+  "WBFC": {
+   "ok": true,
+   "features": 73
+  },
+  "ZMUB": {
+   "ok": true,
+   "features": 5
+  },
+  "PGUA": {
+   "ok": true,
+   "features": 44
+  },
+  "PGSN": {
+   "ok": true,
+   "features": 23
+  },
+  "PGRO": {
+   "ok": true,
+   "features": 10
+  },
+  "RJAW": {
+   "ok": true,
+   "features": 10
+  },
+  "RJTT": {
+   "ok": true,
+   "features": 149
+  },
+  "RJAA": {
+   "ok": true,
+   "features": 53
+  },
+  "RJBB": {
+   "ok": true,
+   "features": 52
+  },
+  "RJCC": {
+   "ok": true,
+   "features": 31
+  },
+  "RJFF": {
+   "ok": true,
+   "features": 48
+  },
+  "RJGG": {
+   "ok": true,
+   "features": 68
+  },
+  "RJOO": {
+   "ok": true,
+   "features": 45
+  },
+  "RJBE": {
+   "ok": true,
+   "features": 3
+  },
+  "RJSS": {
+   "ok": true,
+   "features": 6
+  },
+  "RJCH": {
+   "ok": true,
+   "features": 10
+  },
+  "RJFT": {
+   "ok": true,
+   "features": 12
+  },
+  "RJFK": {
+   "ok": true,
+   "features": 5
+  },
+  "RJFM": {
+   "ok": true,
+   "features": 7
+  },
+  "RJFU": {
+   "ok": true,
+   "features": 8
+  },
+  "RJFR": {
+   "ok": true,
+   "features": 24
+  },
+  "RJOT": {
+   "ok": true,
+   "features": 5
+  },
+  "RJOM": {
+   "ok": true,
+   "features": 8
+  },
+  "RJOA": {
+   "ok": true,
+   "features": 16
+  },
+  "RJOB": {
+   "ok": true,
+   "features": 3
+  },
+  "RJNT": {
+   "ok": true,
+   "features": 11
+  },
+  "RJSN": {
+   "ok": true,
+   "features": 6
+  },
+  "RJCB": {
+   "ok": true,
+   "features": 4
+  },
+  "RJCK": {
+   "ok": true,
+   "features": 9
+  },
+  "RJEC": {
+   "ok": true,
+   "features": 5
+  },
+  "ROIG": {
+   "ok": true,
+   "features": 1
+  },
+  "ROMY": {
+   "ok": true,
+   "features": 4
+  },
+  "RORS": {
+   "ok": true,
+   "features": 4
+  },
+  "ROKJ": {
+   "ok": true,
+   "features": 1
+  },
+  "ZBAA": {
+   "ok": true,
+   "features": 48
+  },
+  "ZBAD": {
+   "ok": true,
+   "features": 47
+  },
+  "ZBTJ": {
+   "ok": true,
+   "features": 3
+  },
+  "ZSPD": {
+   "ok": true,
+   "features": 32
+  },
+  "ZSSS": {
+   "ok": true,
+   "features": 24
+  },
+  "ZGGG": {
+   "ok": true,
+   "features": 26
+  },
+  "ZGSZ": {
+   "ok": true,
+   "features": 31
+  },
+  "ZUUU": {
+   "ok": true,
+   "features": 29
+  },
+  "ZUTF": {
+   "ok": true,
+   "features": 31
+  },
+  "ZUCK": {
+   "ok": true,
+   "features": 29
+  },
+  "ZSHC": {
+   "ok": true,
+   "features": 10
+  },
+  "ZSNJ": {
+   "ok": true,
+   "features": 12
+  },
+  "ZSQD": {
+   "ok": true,
+   "features": 6
+  },
+  "ZYTL": {
+   "ok": true,
+   "features": 0
+  },
+  "ZYTX": {
+   "ok": true,
+   "features": 6
+  },
+  "ZYHB": {
+   "ok": true,
+   "features": 2
+  },
+  "ZSAM": {
+   "ok": true,
+   "features": 9
+  },
+  "ZSFZ": {
+   "ok": true,
+   "features": 13
+  },
+  "ZJHK": {
+   "ok": true,
+   "features": 18
+  },
+  "ZJSY": {
+   "ok": true,
+   "features": 10
+  },
+  "ZHHH": {
+   "ok": true,
+   "features": 10
+  },
+  "ZLXY": {
+   "ok": true,
+   "features": 18
+  },
+  "ZPPP": {
+   "ok": true,
+   "features": 53
+  },
+  "ZWWW": {
+   "ok": true,
+   "features": 13
+  },
+  "VHHH": {
+   "ok": true,
+   "features": 16
+  },
+  "VMMC": {
+   "ok": true,
+   "features": 9
+  },
+  "RCTP": {
+   "ok": true,
+   "features": 58
+  },
+  "RCKH": {
+   "ok": true,
+   "features": 55
+  },
+  "RCFN": {
+   "ok": true,
+   "features": 13
+  },
+  "RCBS": {
+   "ok": true,
+   "features": 9
+  },
+  "RCFG": {
+   "ok": true,
+   "features": 0
+  },
+  "RCMT": {
+   "ok": true,
+   "features": 0
+  },
+  "RCLY": {
+   "ok": true,
+   "features": 2
+  },
+  "RCGI": {
+   "ok": true,
+   "features": 14
+  },
+  "RCKW": {
+   "ok": true,
+   "features": 19
+  },
+  "RKSI": {
+   "ok": true,
+   "features": 2
+  },
+  "RKSS": {
+   "ok": true,
+   "features": 8
+  },
+  "RKPC": {
+   "ok": true,
+   "features": 4
+  },
+  "RKPK": {
+   "ok": true,
+   "features": 13
+  },
+  "RKNY": {
+   "ok": true,
+   "features": 2
+  },
+  "RKJB": {
+   "ok": true,
+   "features": 9
+  },
+  "RKPU": {
+   "ok": true,
+   "features": 3
+  },
+  "RKTH": {
+   "ok": true,
+   "features": 4
+  },
+  "RPLL": {
+   "ok": true,
+   "features": 48
+  },
+  "UHBB": {
+   "ok": true,
+   "features": 18
+  },
+  "VVTS": {
+   "ok": true,
+   "features": 7
+  },
+  "VVNB": {
+   "ok": true,
+   "features": 9
+  },
+  "VVDN": {
+   "ok": true,
+   "features": 6
+  },
+  "VVCR": {
+   "ok": true,
+   "features": 3
+  },
+  "WSSS": {
+   "ok": true,
+   "features": 22
+  },
+  "ZMCK": {
+   "ok": true,
+   "features": 0
+  }
+ },
+ "totals": {
+  "notam": 5173,
+  "nav": 5439,
+  "notamErrors": 0,
+  "navErrors": 28
+ }
+}
