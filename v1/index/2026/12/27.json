@@ -34,6 +34,11 @@
    "buildAt": "2026-12-27T13:14:37.694Z",
    "sha256": "d5e796ab4bc31b136dc032381682abfe9bc459473e29e471507c322d4f619541",
    "point": "points/2026/12/27/131437Z-d5e796ab4bc31b13.json"
+  },
+  {
+   "buildAt": "2026-12-27T15:14:39.546Z",
+   "sha256": "d85afdb61f655d220093ef180ee7a92e819c2050ba7137c0317cb3b17136b9e0",
+   "point": "points/2026/12/27/151439Z-d85afdb61f655d22.json"
   }
  ]
 }
